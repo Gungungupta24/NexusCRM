@@ -1,0 +1,466 @@
+// NexusCRM database schema
+//
+// Multi-tenancy model: shared database, shared schema.
+// Every tenant-owned table has an `organizationId` column.
+//
+// Tenant-safe references: every tenant table declares @@unique([organizationId, id]),
+// and every reference between tenant tables is a COMPOSITE foreign key
+// (organizationId, xxxId) -> (organizationId, id). PostgreSQL therefore rejects,
+// for example, a Deal in organization A pointing at a Customer in organization B.
+// (For optional references, a NULL xxxId simply means "no reference".)
+//
+// Conventions:
+// - IDs are UUIDv7 (time-ordered, so index inserts stay efficient).
+// - All timestamps are `timestamptz` and stored in UTC.
+// - People inside an organization are referenced through OrganizationMember,
+//   not User, because the same User can belong to several organizations.
+// - Organizations and members are never hard-deleted (members are deactivated);
+//   customers and leads are archived; deletes default to RESTRICT so nothing
+//   disappears by cascade by accident.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum MemberRole {
+  ADMIN
+  EMPLOYEE
+}
+
+enum CustomerStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  CONVERTED
+  LOST
+}
+
+enum LeadPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum LeadSource {
+  WEBSITE
+  REFERRAL
+  SOCIAL_MEDIA
+  DIRECT
+  OTHER
+}
+
+// Lifecycle of automatic lead allocation (Day 5).
+// PENDING rows older than a threshold are re-queued by a reconciliation job,
+// which covers "lead saved but the queue insert failed".
+enum AllocationStatus {
+  NOT_REQUESTED
+  PENDING
+  ASSIGNED
+  NO_ELIGIBLE_EMPLOYEE
+  FAILED
+}
+
+enum DealStage {
+  NEW
+  CONTACTED
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum NotificationType {
+  LEAD_ASSIGNED
+  TASK_ASSIGNED
+  TASK_REMINDER
+  DEAL_UPDATED
+  PAYMENT_SUCCEEDED
+  SUBSCRIPTION_EXPIRING
+  SYSTEM
+}
+
+enum Plan {
+  FREE
+  PRO
+}
+
+// Informational only. Authorization ALWAYS checks `expiresAt > now()`,
+// so a stale status (or stale cache) can never grant expired Pro access.
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+}
+
+enum PaymentStatus {
+  CREATED // local record + Razorpay order created, waiting for payment
+  PAID // verified and applied to the subscription (exactly once)
+  FAILED
+}
+
+// ───────────────────────────── Identity ─────────────────────────────
+
+model User {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  name         String   @db.VarChar(100)
+  email        String   @unique @db.VarChar(254) // stored lower-cased by the auth service
+  passwordHash String   @db.VarChar(255)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  memberships          OrganizationMember[]
+  organizationsCreated Organization[]       @relation("OrganizationCreator")
+  auditLogs            AuditLog[]
+}
+
+model Organization {
+  id                    String   @id @default(uuid(7)) @db.Uuid
+  name                  String   @db.VarChar(120)
+  slug                  String   @unique @db.VarChar(140)
+  description           String?  @db.VarChar(1000)
+  autoAllocationEnabled Boolean  @default(false) // only takes effect with Pro access
+  createdById           String   @db.Uuid
+  createdAt             DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(3)
+
+  createdBy     User                    @relation("OrganizationCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  members       OrganizationMember[]
+  invitations   Invitation[]
+  customers     Customer[]
+  customerNotes CustomerNote[]
+  leads         Lead[]
+  deals         Deal[]
+  tasks         Task[]
+  notifications Notification[]
+  subscription  Subscription?
+  payments      Payment[]
+  auditLogs     AuditLog[]
+  webhookEvents ProcessedWebhookEvent[]
+
+  @@index([createdById])
+}
+
+// A user's membership in one organization, with an organization-specific role.
+model OrganizationMember {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  organizationId String     @db.Uuid
+  userId         String     @db.Uuid
+  role           MemberRole @default(EMPLOYEE)
+  isActive       Boolean    @default(true)
+  joinedAt       DateTime   @default(now()) @db.Timestamptz(3)
+  createdAt      DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  invitationsSent   Invitation[]   @relation("InvitationInviter")
+  customersCreated  Customer[]     @relation("CustomerCreator")
+  customerNotes     CustomerNote[] @relation("CustomerNoteAuthor")
+  leadsCreated      Lead[]         @relation("LeadCreator")
+  leadsAssigned     Lead[]         @relation("LeadAssignee")
+  dealsAssigned     Deal[]         @relation("DealAssignee")
+  dealsCreated      Deal[]         @relation("DealCreator")
+  tasksAssigned     Task[]         @relation("TaskAssignee")
+  tasksCreated      Task[]         @relation("TaskCreator")
+  notifications     Notification[]
+  paymentsInitiated Payment[]
+
+  @@unique([organizationId, userId]) // a user joins an organization at most once
+  @@unique([organizationId, id]) // target for tenant-safe composite foreign keys
+  @@index([userId])
+  @@index([organizationId, isActive, role]) // eligible-employee lookups, seat counting
+}
+
+// Single-use, time-limited employee invitation (Day 3).
+// Only a SHA-256 hash of the token is stored; the raw token exists only in the invite link.
+model Invitation {
+  id                String     @id @default(uuid(7)) @db.Uuid
+  organizationId    String     @db.Uuid
+  email             String     @db.VarChar(254)
+  role              MemberRole @default(EMPLOYEE)
+  tokenHash         String     @unique @db.VarChar(64)
+  expiresAt         DateTime   @db.Timestamptz(3)
+  acceptedAt        DateTime?  @db.Timestamptz(3)
+  revokedAt         DateTime?  @db.Timestamptz(3)
+  invitedByMemberId String     @db.Uuid
+  createdAt         DateTime   @default(now()) @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  invitedBy    OrganizationMember @relation("InvitationInviter", fields: [organizationId, invitedByMemberId], references: [organizationId, id], onDelete: Restrict)
+
+  @@index([organizationId, email])
+}
+
+// ───────────────────────────── CRM ─────────────────────────────
+
+model Customer {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  organizationId    String         @db.Uuid
+  name              String         @db.VarChar(150)
+  email             String?        @db.VarChar(254)
+  phone             String?        @db.VarChar(30)
+  companyName       String?        @db.VarChar(150)
+  address           String?        @db.VarChar(500)
+  status            CustomerStatus @default(ACTIVE)
+  notes             String?        @db.VarChar(5000) // short summary; timestamped history lives in CustomerNote
+  createdByMemberId String         @db.Uuid
+  archivedAt        DateTime?      @db.Timestamptz(3) // "deleted" customers are archived, never removed
+  createdAt         DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime       @updatedAt @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy    OrganizationMember @relation("CustomerCreator", fields: [organizationId, createdByMemberId], references: [organizationId, id], onDelete: Restrict)
+
+  interactionNotes CustomerNote[]
+  deals            Deal[]
+  tasks            Task[]
+  convertedFrom    Lead?          @relation("LeadConversion")
+
+  @@unique([organizationId, id])
+  @@index([organizationId, archivedAt, createdAt]) // default list: active customers, newest first
+  @@index([organizationId, status])
+}
+
+// Timestamped interaction history for a customer ("called, asked for proposal", ...).
+model CustomerNote {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @db.Uuid
+  customerId     String   @db.Uuid
+  authorMemberId String   @db.Uuid
+  body           String   @db.VarChar(5000)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customer     Customer           @relation(fields: [organizationId, customerId], references: [organizationId, id], onDelete: Restrict)
+  author       OrganizationMember @relation("CustomerNoteAuthor", fields: [organizationId, authorMemberId], references: [organizationId, id], onDelete: Restrict)
+
+  @@index([organizationId, customerId, createdAt])
+}
+
+model Lead {
+  id                    String           @id @default(uuid(7)) @db.Uuid
+  organizationId        String           @db.Uuid
+  name                  String           @db.VarChar(150)
+  email                 String?          @db.VarChar(254)
+  phone                 String?          @db.VarChar(30)
+  companyName           String?          @db.VarChar(150)
+  source                LeadSource       @default(OTHER)
+  priority              LeadPriority     @default(MEDIUM)
+  status                LeadStatus       @default(NEW)
+  description           String?          @db.VarChar(5000)
+  assignedMemberId      String?          @db.Uuid
+  createdByMemberId     String           @db.Uuid
+  // A lead has a single slot for its customer, so it can convert at most once
+  // (Day 4 sets it with a conditional update inside a transaction).
+  convertedCustomerId   String?          @db.Uuid
+  convertedAt           DateTime?        @db.Timestamptz(3)
+  allocationStatus      AllocationStatus @default(NOT_REQUESTED)
+  allocationRequestedAt DateTime?        @db.Timestamptz(3)
+  archivedAt            DateTime?        @db.Timestamptz(3)
+  createdAt             DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime         @updatedAt @db.Timestamptz(3)
+
+  organization      Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  assignedMember    OrganizationMember? @relation("LeadAssignee", fields: [organizationId, assignedMemberId], references: [organizationId, id], onDelete: Restrict)
+  createdBy         OrganizationMember  @relation("LeadCreator", fields: [organizationId, createdByMemberId], references: [organizationId, id], onDelete: Restrict)
+  convertedCustomer Customer?           @relation("LeadConversion", fields: [organizationId, convertedCustomerId], references: [organizationId, id], onDelete: Restrict)
+
+  tasks Task[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, convertedCustomerId]) // a customer comes from at most one lead
+  @@index([organizationId, archivedAt, createdAt])
+  @@index([organizationId, status])
+  @@index([organizationId, assignedMemberId, status]) // "my leads" + workload counting
+  @@index([organizationId, source])
+  @@index([allocationStatus, allocationRequestedAt]) // reconciliation sweep for stuck PENDING leads
+}
+
+model Deal {
+  id                  String    @id @default(uuid(7)) @db.Uuid
+  organizationId      String    @db.Uuid
+  customerId          String    @db.Uuid
+  assignedMemberId    String    @db.Uuid
+  createdByMemberId   String    @db.Uuid
+  title               String    @db.VarChar(200)
+  description         String?   @db.VarChar(5000)
+  // Exact decimal, never a float. Sent to the frontend as a string, e.g. "125000.00".
+  amount              Decimal   @default(0) @db.Decimal(14, 2)
+  stage               DealStage @default(NEW)
+  expectedClosingDate DateTime? @db.Date
+  closedAt            DateTime? @db.Timestamptz(3) // set when stage becomes WON or LOST
+  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @db.Timestamptz(3)
+
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customer       Customer           @relation(fields: [organizationId, customerId], references: [organizationId, id], onDelete: Restrict)
+  assignedMember OrganizationMember @relation("DealAssignee", fields: [organizationId, assignedMemberId], references: [organizationId, id], onDelete: Restrict)
+  createdBy      OrganizationMember @relation("DealCreator", fields: [organizationId, createdByMemberId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, stage]) // Kanban columns, per-stage totals
+  @@index([organizationId, assignedMemberId, stage])
+  @@index([organizationId, customerId])
+  @@index([organizationId, closedAt]) // monthly won-deal trends
+}
+
+model Task {
+  id                String     @id @default(uuid(7)) @db.Uuid
+  organizationId    String     @db.Uuid
+  customerId        String?    @db.Uuid
+  leadId            String?    @db.Uuid
+  assignedMemberId  String     @db.Uuid
+  createdByMemberId String     @db.Uuid
+  title             String     @db.VarChar(200)
+  description       String?    @db.VarChar(5000)
+  status            TaskStatus @default(PENDING)
+  dueDate           DateTime   @db.Timestamptz(3)
+  reminderAt        DateTime?  @db.Timestamptz(3)
+  // Incremented whenever the reminder is rescheduled or cancelled. A queued reminder
+  // job carries the version it was created for; the worker ignores outdated jobs.
+  reminderVersion   Int        @default(0)
+  reminderSentAt    DateTime?  @db.Timestamptz(3)
+  completedAt       DateTime?  @db.Timestamptz(3)
+  createdAt         DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime   @updatedAt @db.Timestamptz(3)
+
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customer       Customer?          @relation(fields: [organizationId, customerId], references: [organizationId, id], onDelete: Restrict)
+  lead           Lead?              @relation(fields: [organizationId, leadId], references: [organizationId, id], onDelete: Restrict)
+  assignedMember OrganizationMember @relation("TaskAssignee", fields: [organizationId, assignedMemberId], references: [organizationId, id], onDelete: Restrict)
+  createdBy      OrganizationMember @relation("TaskCreator", fields: [organizationId, createdByMemberId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, assignedMemberId, status, dueDate]) // "my open tasks", overdue
+  @@index([organizationId, status, dueDate])
+  @@index([organizationId, customerId])
+  @@index([organizationId, leadId])
+}
+
+// ───────────────────────────── Notifications ─────────────────────────────
+
+model Notification {
+  id                String           @id @default(uuid(7)) @db.Uuid
+  organizationId    String           @db.Uuid
+  memberId          String           @db.Uuid // recipient
+  type              NotificationType
+  title             String           @db.VarChar(200)
+  message           String           @db.VarChar(1000)
+  isRead            Boolean          @default(false)
+  readAt            DateTime?        @db.Timestamptz(3)
+  relatedEntityType String?          @db.VarChar(50)
+  relatedEntityId   String?          @db.Uuid
+  // e.g. "task-reminder:<taskId>:v<reminderVersion>". A retried job tries to insert the
+  // same key and hits the unique constraint instead of creating a duplicate.
+  deduplicationKey  String?          @db.VarChar(200)
+  createdAt         DateTime         @default(now()) @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  member       OrganizationMember @relation(fields: [organizationId, memberId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, deduplicationKey])
+  @@index([organizationId, memberId, isRead, createdAt])
+}
+
+// ───────────────────────────── Billing ─────────────────────────────
+
+// One current subscription row per organization. Payments extend `expiresAt`.
+model Subscription {
+  id             String             @id @default(uuid(7)) @db.Uuid
+  organizationId String             @unique @db.Uuid
+  plan           Plan               @default(FREE)
+  status         SubscriptionStatus @default(ACTIVE)
+  startsAt       DateTime           @default(now()) @db.Timestamptz(3)
+  expiresAt      DateTime?          @db.Timestamptz(3) // NULL for FREE (never expires)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  payments     Payment[]
+
+  @@unique([organizationId, id])
+}
+
+model Payment {
+  id                  String        @id @default(uuid(7)) @db.Uuid
+  organizationId      String        @db.Uuid
+  subscriptionId      String        @db.Uuid
+  initiatedByMemberId String        @db.Uuid
+  plan                Plan
+  razorpayOrderId     String        @unique @db.VarChar(64)
+  razorpayPaymentId   String?       @unique @db.VarChar(64) // NULLs are allowed to repeat
+  // Integer paise (INR 499 = 49900), exactly what Razorpay uses. Never floats.
+  amountInPaise       Int
+  currency            String        @default("INR") @db.Char(3)
+  status              PaymentStatus @default(CREATED)
+  failureReason       String?       @db.VarChar(500)
+  // The access window this payment granted, recorded when it is applied.
+  periodStart         DateTime?     @db.Timestamptz(3)
+  periodEnd           DateTime?     @db.Timestamptz(3)
+  processedAt         DateTime?     @db.Timestamptz(3) // set exactly once, when PAID is applied
+  createdAt           DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime      @updatedAt @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  subscription Subscription       @relation(fields: [organizationId, subscriptionId], references: [organizationId, id], onDelete: Restrict)
+  initiatedBy  OrganizationMember @relation(fields: [organizationId, initiatedByMemberId], references: [organizationId, id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt])
+}
+
+// Razorpay webhook events that have already been handled (Day 8).
+// Inserting the event id first and relying on the UNIQUE constraint makes
+// re-delivered webhooks harmless.
+model ProcessedWebhookEvent {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  eventId        String   @unique @db.VarChar(100)
+  eventType      String   @db.VarChar(100)
+  organizationId String?  @db.Uuid
+  processedAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId])
+}
+
+// ───────────────────────────── Auditing ─────────────────────────────
+
+// Append-only history of important actions. Also used as the deal activity history
+// (entityType = "DEAL"), so no separate DealActivity table is needed.
+model AuditLog {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @db.Uuid
+  userId         String?  @db.Uuid // NULL for system actions (e.g. the allocation worker)
+  action         String   @db.VarChar(100) // e.g. "deal.stage_changed"
+  entityType     String   @db.VarChar(50) // e.g. "DEAL"
+  entityId       String?  @db.Uuid
+  metadata       Json?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, entityType, entityId, createdAt])
+  @@index([organizationId, createdAt])
+}

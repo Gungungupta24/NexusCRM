@@ -1,0 +1,46 @@
+// Builds the Express application (without starting it), so tests can import it
+// and send requests with Supertest without opening a real port.
+import cookieParser from "cookie-parser";
+import cors from "cors";
+import express from "express";
+import helmet from "helmet";
+import { env } from "./config/env.js";
+import { errorHandler } from "./middleware/errorHandler.js";
+import { notFound } from "./middleware/notFound.js";
+import { originCheck } from "./middleware/originCheck.js";
+import { apiRouter } from "./routes/index.js";
+
+export function createApp() {
+  const app = express();
+
+  app.disable("x-powered-by");
+
+  // Security headers (CSP, no-sniff, frame protection, ...).
+  app.use(helmet());
+
+  // Only our own frontend origins may call the API from a browser.
+  // `credentials: true` is needed because auth will use an HttpOnly cookie (Day 2).
+  app.use(
+    cors({
+      origin: env.CORS_ORIGINS,
+      credentials: true,
+    }),
+  );
+
+  // NOTE (Day 8): the Razorpay webhook route must be mounted BEFORE this parser,
+  // because signature verification needs the raw, unparsed request body.
+  app.use(express.json({ limit: "100kb" }));
+
+  // Reads the HttpOnly session cookie into req.cookies.
+  app.use(cookieParser());
+
+  // CSRF defence: rejects state-changing requests from foreign origins.
+  app.use(originCheck);
+
+  app.use("/api/v1", apiRouter);
+
+  app.use(notFound);
+  app.use(errorHandler);
+
+  return app;
+}

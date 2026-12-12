@@ -1,0 +1,50 @@
+// Entry point for the API process: connects to dependencies, starts listening,
+// and shuts down cleanly on Ctrl+C or when the hosting platform stops the service.
+import { createApp } from "./src/app.js";
+import { env } from "./src/config/env.js";
+import { prisma } from "./src/config/prisma.js";
+import { redis } from "./src/config/redis.js";
+
+async function start() {
+  // PostgreSQL is required: refuse to start without it.
+  await prisma.$connect();
+  await prisma.$queryRaw`SELECT 1`;
+  console.log("[database] connected");
+
+  // Redis is important but not fatal: the server starts, and /health reports it as down.
+  try {
+    await redis.connect();
+  } catch (error) {
+    console.warn(`[redis] unavailable at startup: ${error.message}`);
+  }
+
+  const server = createApp().listen(env.PORT, () => {
+    console.log(`[server] NexusCRM API listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
+  });
+
+  let shuttingDown = false;
+  async function shutdown(signal) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[server] ${signal} received, shutting down...`);
+
+    // Stop accepting new requests, let in-flight ones finish, then close connections.
+    server.close(async () => {
+      await Promise.allSettled([prisma.$disconnect(), redis.quit()]);
+      console.log("[server] shutdown complete");
+      process.exit(0);
+    });
+
+    // Safety net: force exit if something hangs.
+    setTimeout(() => process.exit(1), 10_000).unref();
+  }
+
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+}
+
+start().catch(async (error) => {
+  console.error("[server] failed to start:", error.message);
+  await prisma.$disconnect().catch(() => {});
+  process.exit(1);
+});

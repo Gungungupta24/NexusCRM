@@ -1,0 +1,109 @@
+// Day 1 tests: health check, 404 handling, invalid JSON, CORS.
+// Prisma and Redis are replaced with mocks so these tests need no real services.
+import request from "supertest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../src/config/prisma.js", () => ({
+  prisma: { $queryRaw: vi.fn() },
+}));
+vi.mock("../src/config/redis.js", () => ({
+  redis: { ping: vi.fn() },
+}));
+
+const { prisma } = await import("../src/config/prisma.js");
+const { redis } = await import("../src/config/redis.js");
+const { createApp } = await import("../src/app.js");
+
+const app = createApp();
+
+beforeEach(() => {
+  vi.mocked(prisma.$queryRaw).mockReset().mockResolvedValue([{ "?column?": 1 }]);
+  vi.mocked(redis.ping).mockReset().mockResolvedValue("PONG");
+});
+
+describe("GET /api/v1/health", () => {
+  it("returns 200 when PostgreSQL and Redis are both up", async () => {
+    const res = await request(app).get("/api/v1/health");
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.status).toBe("ok");
+    expect(res.body.data.checks.database.status).toBe("up");
+    expect(res.body.data.checks.redis.status).toBe("up");
+  });
+
+  it("returns 503 when Redis is down", async () => {
+    vi.mocked(redis.ping).mockRejectedValue(new Error("ECONNREFUSED"));
+
+    const res = await request(app).get("/api/v1/health");
+
+    expect(res.status).toBe(503);
+    expect(res.body.success).toBe(false);
+    expect(res.body.data.status).toBe("degraded");
+    expect(res.body.data.checks.database.status).toBe("up");
+    expect(res.body.data.checks.redis.status).toBe("down");
+  });
+
+  it("returns 503 when PostgreSQL is down", async () => {
+    vi.mocked(prisma.$queryRaw).mockRejectedValue(new Error("connection refused"));
+
+    const res = await request(app).get("/api/v1/health");
+
+    expect(res.status).toBe(503);
+    expect(res.body.data.checks.database.status).toBe("down");
+  });
+});
+
+describe("error handling", () => {
+  it("returns a JSON 404 for unknown routes", async () => {
+    const res = await request(app).get("/api/v1/does-not-exist");
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({
+      success: false,
+      error: { code: "NOT_FOUND", message: "Route GET /api/v1/does-not-exist not found" },
+    });
+  });
+
+  it("returns 400 INVALID_JSON for a malformed JSON body", async () => {
+    const res = await request(app)
+      .post("/api/v1/health")
+      .set("Content-Type", "application/json")
+      .send("{bad json");
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe("INVALID_JSON");
+  });
+
+  it("returns 413 for a body over the size limit", async () => {
+    const res = await request(app)
+      .post("/api/v1/health")
+      .set("Content-Type", "application/json")
+      .send(JSON.stringify({ data: "x".repeat(200 * 1024) }));
+
+    expect(res.status).toBe(413);
+    expect(res.body.error.code).toBe("PAYLOAD_TOO_LARGE");
+  });
+});
+
+describe("security headers and CORS", () => {
+  it("sets Helmet headers and hides X-Powered-By", async () => {
+    const res = await request(app).get("/api/v1/health");
+
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
+    expect(res.headers["x-powered-by"]).toBeUndefined();
+  });
+
+  it("allows the configured frontend origin with credentials", async () => {
+    const res = await request(app).get("/api/v1/health").set("Origin", "http://localhost:5173");
+
+    expect(res.headers["access-control-allow-origin"]).toBe("http://localhost:5173");
+    expect(res.headers["access-control-allow-credentials"]).toBe("true");
+  });
+
+  it("does not grant CORS access to other origins", async () => {
+    const res = await request(app).get("/api/v1/health").set("Origin", "https://evil.test");
+
+    expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+});
