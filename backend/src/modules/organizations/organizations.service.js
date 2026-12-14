@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { Prisma } from "../../generated/prisma/client.ts";
 import { prisma } from "../../config/prisma.js";
+import { TRANSACTION_OPTIONS } from "../../utils/transaction.js";
 
 const organizationSelect = {
   id: true,
@@ -28,9 +29,6 @@ function slugify(name) {
 
 const MAX_SLUG_ATTEMPTS = 5;
 
-// Default interactive-transaction timeout is 5s; remote DB round trips (~250ms each in dev)
-// make a 5-query transaction take >1s, so allow generous headroom.
-const TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 15_000 };
 
 /**
  * Creates an organization, makes the creator its ADMIN, and gives it a FREE subscription.

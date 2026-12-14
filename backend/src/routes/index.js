@@ -4,6 +4,8 @@ import { requireAuth } from "../middleware/requireAuth.js";
 import { requireTenant } from "../middleware/requireTenant.js";
 import { authRouter } from "../modules/auth/auth.routes.js";
 import { healthRouter } from "../modules/health/health.routes.js";
+import { invitationsRouter, organizationInvitationsRouter } from "../modules/invitations/invitations.routes.js";
+import { membersRouter } from "../modules/members/members.routes.js";
 import { organizationRouter, organizationsRouter } from "../modules/organizations/organizations.routes.js";
 
 export const apiRouter = Router();
@@ -11,6 +13,8 @@ export const apiRouter = Router();
 apiRouter.use("/health", healthRouter);
 apiRouter.use("/auth", authRouter);
 apiRouter.use("/organizations", organizationsRouter);
+// Invite preview/accept: the invitee is not a member yet, so this is outside tenantRouter.
+apiRouter.use("/invitations", invitationsRouter);
 
 // ── Tenant-scoped API ──────────────────────────────────────────────────────────
 // EVERYTHING under /organizations/:organizationId passes through requireAuth and
@@ -18,5 +22,7 @@ apiRouter.use("/organizations", organizationsRouter);
 const tenantRouter = Router({ mergeParams: true });
 apiRouter.use("/organizations/:organizationId", requireAuth, requireTenant, tenantRouter);
 
+tenantRouter.use("/members", membersRouter);
+tenantRouter.use("/invitations", organizationInvitationsRouter);
 tenantRouter.use("/", organizationRouter);
-// Day 3+: tenantRouter.use("/members", membersRouter), "/customers", "/leads", ...
+// Next: "/customers", "/leads", ...

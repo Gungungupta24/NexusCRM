@@ -26,7 +26,18 @@ export async function createOrganization(agent, name = "Test Org") {
   return res.body.data.organization;
 }
 
-// Employee onboarding has no API until Day 3, so tests insert the membership directly.
+// Creates an invitation as `adminAgent` and returns { invitation, token }.
+export async function inviteMember(adminAgent, organizationId, { email = uniqueEmail("invitee"), role = "EMPLOYEE" } = {}) {
+  const res = await adminAgent
+    .post(`/api/v1/organizations/${organizationId}/invitations`)
+    .set("Origin", FRONTEND_ORIGIN)
+    .send({ email, role });
+  if (res.status !== 201) throw new Error(`invitation failed: ${res.status} ${JSON.stringify(res.body)}`);
+  return res.body.data;
+}
+
+// Shortcut for tests that need a membership but are not about onboarding:
+// inserts the OrganizationMember row directly instead of going through an invitation.
 export function addMember(organizationId, userId, { role = "EMPLOYEE", isActive = true } = {}) {
   return prisma.organizationMember.create({ data: { organizationId, userId, role, isActive } });
 }

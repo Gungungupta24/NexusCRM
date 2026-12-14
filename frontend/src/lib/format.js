@@ -1,0 +1,40 @@
+// The API sends UTC ISO timestamps; these show them in the user's local time zone.
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+const dateTimeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+export const formatDate = (iso) => (iso ? dateFormat.format(new Date(iso)) : '')
+export const formatDateTime = (iso) => (iso ? dateTimeFormat.format(new Date(iso)) : '')
+
+export function initials(name = '') {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts.at(-1)[0] : '')).toUpperCase() || '?'
+}
+
+// Display only: the backend re-checks Pro access on every request that needs it.
+export function hasProAccess(subscription) {
+  return (
+    subscription?.plan === 'PRO' &&
+    Boolean(subscription.expiresAt) &&
+    new Date(subscription.expiresAt) > new Date()
+  )
+}
+
+// Accept only same-app paths after login (blocks open redirects like ?next=//evil.example).
+export function safeNextPath(next, fallback = '/app') {
+  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) {
+    return fallback
+  }
+  return next
+}
+
+export const roleLabel = (role) => (role === 'ADMIN' ? 'Admin' : 'Employee')
+
+// Keeps ?next= (and ?email=) when switching between login and register.
+export function authLink(path, params) {
+  const kept = new URLSearchParams()
+  for (const key of ['next', 'email']) {
+    if (params.get(key)) kept.set(key, params.get(key))
+  }
+  const query = kept.toString()
+  return query ? `${path}?${query}` : path
+}
