@@ -2,7 +2,6 @@
 
 A multi-tenant SaaS CRM and sales automation platform: organizations manage employees, customers, leads, a sales pipeline, follow-up tasks and subscriptions in isolated workspaces on shared infrastructure.
 
-> Status: in development (Day 2 of 10, authentication and multi-tenancy). See [PROJECT_PROGRESS.md](PROJECT_PROGRESS.md).
 
 ## Tech stack
 - **Frontend:** React 19, Vite 8, Tailwind CSS 4
@@ -55,4 +54,4 @@ npm run test:unit           # unit tests only (no database needed)
 ```
 The test helpers refuse to run if `.env.test` points at the development database from `.env`.
 
-Full documentation (architecture, API reference, ER diagram, deployment) arrives on Day 10.
+
