@@ -16,7 +16,7 @@ const optionsOf = (labels) =>
 
 // Admin-only. Adds a lead, or edits the one passed in `lead`.
 // Status and assignee of an existing lead are changed on its page.
-export function LeadFormDialog({ organizationId, lead, onClose, onSaved }) {
+export function LeadFormDialog({ organizationId, lead, autoAssign = false, onClose, onSaved }) {
   const save = useSaveLead(organizationId, lead?.id)
   const members = useMembers(organizationId, { enabled: !lead })
   const {
@@ -88,7 +88,7 @@ export function LeadFormDialog({ organizationId, lead, onClose, onSaved }) {
             <Field label="Assign to" error={errors.assignedMemberId?.message ?? members.error?.message}>
               {(a11y) => (
                 <Select {...a11y} {...register('assignedMemberId')}>
-                  <option value="">Nobody yet</option>
+                  <option value="">{autoAssign ? 'Automatic (fewest active leads)' : 'Nobody yet'}</option>
                   {members.data
                     ?.filter((member) => member.isActive)
                     .map((member) => (

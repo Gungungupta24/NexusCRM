@@ -19,6 +19,9 @@ export function hasProAccess(subscription) {
   )
 }
 
+export const autoAssignsLeads = (organization) =>
+  organization.autoAllocationEnabled && hasProAccess(organization.subscription)
+
 // Accept only same-app paths after login (blocks open redirects like ?next=//evil.example).
 export function safeNextPath(next, fallback = '/app') {
   if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) {

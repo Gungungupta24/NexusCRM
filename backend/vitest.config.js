@@ -25,6 +25,7 @@ export default defineConfig({
       CORS_ORIGINS: "http://localhost:5173",
       JWT_SECRET: "test-only-secret-that-is-at-least-32-characters-long",
       BCRYPT_ROUNDS: "4",
+      RATE_LIMIT_ENABLED: "false", // every test request comes from one IP; rateLimit.test.js enables it
       ...testEnvFile,
       NODE_ENV: "test",
     },

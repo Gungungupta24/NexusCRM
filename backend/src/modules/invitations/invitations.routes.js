@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { invitationRateLimit } from "../../middleware/rateLimit.js";
 import { requireAuth } from "../../middleware/requireAuth.js";
 import { requireRole } from "../../middleware/requireTenant.js";
 import { validate } from "../../middleware/validate.js";
@@ -15,8 +16,8 @@ organizationInvitationsRouter.post("/:invitationId/revoke", validate({ params: i
 
 // Invitee side: mounted at /api/v1/invitations. The invitee is not a member yet, so these
 // routes are NOT tenant-scoped; the token itself identifies the invitation.
-// NOTE (Day 5): add Redis rate limiting here too.
 export const invitationsRouter = Router();
+invitationsRouter.use(invitationRateLimit);
 
 invitationsRouter.get("/:token", validate({ params: tokenParamsSchema }), preview);
 invitationsRouter.post("/:token/accept", requireAuth, validate({ params: tokenParamsSchema }), accept);

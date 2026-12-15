@@ -15,6 +15,9 @@ export function createApp() {
 
   app.disable("x-powered-by");
 
+  // Decides what req.ip is (used by rate limiting). See TRUST_PROXY_HOPS in config/env.js.
+  app.set("trust proxy", env.TRUST_PROXY_HOPS);
+
   // Security headers (CSP, no-sniff, frame protection, ...).
   app.use(helmet());
 

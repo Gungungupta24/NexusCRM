@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { Prisma } from "../../generated/prisma/client.ts";
+import { hasProAccess } from "../../config/plans.js";
 import { prisma } from "../../config/prisma.js";
+import { AppError } from "../../utils/AppError.js";
 import { TRANSACTION_OPTIONS } from "../../utils/transaction.js";
 
 const organizationSelect = {
@@ -111,6 +113,12 @@ export async function getOrganization(organizationId) {
 
 export async function updateOrganization(organizationId, userId, changes) {
   return prisma.$transaction(async (tx) => {
+    if (changes.autoAllocationEnabled) {
+      const subscription = await tx.subscription.findUnique({ where: { organizationId }, select: { plan: true, expiresAt: true } });
+      if (!hasProAccess(subscription)) {
+        throw new AppError(403, "PRO_REQUIRED", "Automatic lead assignment requires the Pro plan");
+      }
+    }
     const updated = await tx.organization.update({
       where: { id: organizationId },
       data: changes,

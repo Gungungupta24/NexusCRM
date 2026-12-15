@@ -51,10 +51,17 @@ export function useLeads(organizationId, params) {
   })
 }
 
+// The worker normally assigns a lead within seconds. After a minute something is slow or
+// down, so stop asking; the lead is assigned later or can be assigned by hand.
+const ALLOCATION_WAIT_MS = 60_000
+const isBeingAllocated = (lead) =>
+  lead?.allocationStatus === 'PENDING' && Date.now() - new Date(lead.allocationRequestedAt).getTime() < ALLOCATION_WAIT_MS
+
 export function useLead(organizationId, leadId) {
   return useQuery({
     queryKey: [...leadsKey(organizationId), 'detail', leadId],
     queryFn: async () => (await apiGet(`${baseUrl(organizationId)}/${leadId}`)).lead,
+    refetchInterval: (query) => (isBeingAllocated(query.state.data) ? 2_000 : false),
   })
 }
 
@@ -75,6 +82,14 @@ export function useAssignLead(organizationId, leadId) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (memberId) => (await apiPost(`${baseUrl(organizationId)}/${leadId}/assign`, { memberId })).lead,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: leadsKey(organizationId) }),
+  })
+}
+
+export function useAutoAssignLead(organizationId, leadId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async () => (await apiPost(`${baseUrl(organizationId)}/${leadId}/allocate`)).lead,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: leadsKey(organizationId) }),
   })
 }

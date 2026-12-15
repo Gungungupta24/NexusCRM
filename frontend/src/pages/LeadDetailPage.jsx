@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '../components/Dialog.jsx'
 import { BackLink, DetailList, DetailLoading } from '../components/listing.jsx'
-import { Alert, Badge, Button, Card, Field, Select } from '../components/ui.jsx'
+import { Alert, Badge, Button, Card, Field, Select, Spinner } from '../components/ui.jsx'
 import { LeadFormDialog } from '../features/leads/LeadFormDialog.jsx'
 import {
   LEAD_PRIORITY,
@@ -13,13 +13,14 @@ import {
   LEAD_STATUS,
   useArchiveLead,
   useAssignLead,
+  useAutoAssignLead,
   useConvertLead,
   useLead,
   useSaveLead,
 } from '../features/leads/leads.js'
 import { useCurrentOrganization } from '../features/organizations/organizations.js'
 import { useMembers } from '../features/team/team.js'
-import { formatDate, formatDateTime } from '../lib/format.js'
+import { autoAssignsLeads, formatDate, formatDateTime } from '../lib/format.js'
 
 const showError = (error) => toast.error(error.message)
 
@@ -87,6 +88,33 @@ function AssigneeField({ organizationId, lead }) {
         </Select>
       )}
     </Field>
+  )
+}
+
+const ALLOCATION_PROBLEM = {
+  NO_ELIGIBLE_EMPLOYEE: 'There was no active employee to assign this lead to.',
+  FAILED: 'Automatic assignment failed.',
+}
+
+// Progress, problems and (re)start of automatic assignment for an unassigned lead.
+function AutoAssign({ organization, lead }) {
+  const start = useAutoAssignLead(organization.id, lead.id)
+  if (lead.assignedMember || lead.status === 'LOST') return null
+  if (lead.allocationStatus === 'PENDING') {
+    return <Spinner label="Assigning automatically. You can also pick someone yourself." className="items-start" />
+  }
+  const problem = ALLOCATION_PROBLEM[lead.allocationStatus]
+  const available = autoAssignsLeads(organization)
+  if (!problem && !available) return null
+  return (
+    <div className="space-y-2">
+      {problem && <p className="text-sm text-amber-800">{problem}</p>}
+      {available && (
+        <Button variant="secondary" size="sm" loading={start.isPending} onClick={() => start.mutate(undefined, { onError: showError })}>
+          {problem ? 'Try again' : 'Assign automatically'}
+        </Button>
+      )}
+    </div>
   )
 }
 
@@ -180,6 +208,7 @@ export function LeadDetailPage() {
           <Card className="space-y-4 p-5">
             <StatusField organizationId={organization.id} lead={lead} />
             {isAdmin && <AssigneeField organizationId={organization.id} lead={lead} />}
+            {isAdmin && <AutoAssign organization={organization} lead={lead} />}
           </Card>
         )}
       </div>

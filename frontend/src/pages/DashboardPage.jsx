@@ -1,10 +1,13 @@
-// Organization home. CRM figures (customers, leads, deals, tasks) are added with their modules.
-import { ArrowRight, CreditCard, ShieldCheck, Users } from 'lucide-react'
+// Organization home. Employees see figures for their own records (decided by the API).
+// Deals, tasks and charts are added with their modules.
+import { ArrowRight, Contact, CreditCard, Target, UserCheck, UserX, Users } from 'lucide-react'
 import { Link } from 'react-router'
-import { Card } from '../components/ui.jsx'
+import { toast } from 'sonner'
+import { Alert, Button, Card } from '../components/ui.jsx'
+import { useDashboard } from '../features/dashboard/dashboard.js'
 import { useSession } from '../features/auth/session.js'
-import { useCurrentOrganization } from '../features/organizations/organizations.js'
-import { formatDate, hasProAccess, roleLabel } from '../lib/format.js'
+import { useCurrentOrganization, useUpdateOrganization } from '../features/organizations/organizations.js'
+import { formatDate, hasProAccess } from '../lib/format.js'
 
 function StatCard({ icon: Icon, label, value, detail }) {
   return (
@@ -19,12 +22,45 @@ function StatCard({ icon: Icon, label, value, detail }) {
   )
 }
 
+function AutoAssignCard({ organization, pro }) {
+  const update = useUpdateOrganization(organization.id)
+  const enabled = organization.autoAllocationEnabled
+  const toggle = () =>
+    update.mutate(
+      { autoAllocationEnabled: !enabled },
+      {
+        onSuccess: () => toast.success(enabled ? 'Automatic assignment turned off' : 'Automatic assignment turned on'),
+        onError: (error) => toast.error(error.message),
+      },
+    )
+
+  return (
+    <Card className="mt-6 flex flex-wrap items-center justify-between gap-4 p-5">
+      <div>
+        <h2 className="font-semibold text-slate-900">Automatic lead assignment: {pro && enabled ? 'on' : 'off'}</h2>
+        <p className="mt-1 text-sm text-slate-600">
+          {pro
+            ? 'New leads without an assignee go to the active employee with the fewest active leads.'
+            : 'Available on the Pro plan: new leads go to the employee with the fewest active leads.'}
+        </p>
+      </div>
+      {pro && (
+        <Button variant={enabled ? 'secondary' : 'primary'} loading={update.isPending} onClick={toggle}>
+          {enabled ? 'Turn off' : 'Turn on'}
+        </Button>
+      )}
+    </Card>
+  )
+}
+
 export function DashboardPage() {
   const { organization, membership } = useCurrentOrganization()
   const { data: session } = useSession()
   const firstName = session?.user.name.split(' ')[0]
   const isAdmin = membership.role === 'ADMIN'
   const pro = hasProAccess(organization.subscription)
+  const { data: stats, error } = useDashboard(organization.id)
+  const figure = (value) => value ?? '–' // while loading, or if the figures can't be loaded
 
   return (
     <>
@@ -33,14 +69,30 @@ export function DashboardPage() {
         {organization.description || `Here is an overview of ${organization.name}.`}
       </p>
 
-      <div className="mt-8 grid gap-4 sm:grid-cols-3">
+      {error && !stats && (
+        <Alert title="We couldn't load the figures" className="mt-6">
+          {error.message}
+        </Alert>
+      )}
+
+      <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <StatCard
+          icon={Target}
+          label={isAdmin ? 'Active leads' : 'Your active leads'}
+          value={figure(stats?.leads.active)}
+          detail={stats && `${stats.leads.total} in total`}
+        />
+        <StatCard icon={UserCheck} label="Converted leads" value={figure(stats?.leads.converted)} />
+        <StatCard icon={Contact} label={isAdmin ? 'Customers' : 'Your customers'} value={figure(stats?.customers.total)} />
+        {isAdmin && (
+          <StatCard icon={UserX} label="Unassigned leads" value={figure(stats?.leads.unassigned)} detail="Active leads nobody works on" />
+        )}
         <StatCard
           icon={Users}
           label="Active members"
           value={organization.activeMemberCount}
           detail={organization.activeMemberCount === 1 ? 'Just you so far' : 'Including you'}
         />
-        <StatCard icon={ShieldCheck} label="Your role" value={roleLabel(membership.role)} />
         <StatCard
           icon={CreditCard}
           label="Plan"
@@ -48,6 +100,8 @@ export function DashboardPage() {
           detail={pro ? `Active until ${formatDate(organization.subscription.expiresAt)}` : 'Core CRM features'}
         />
       </div>
+
+      {isAdmin && <AutoAssignCard organization={organization} pro={pro} />}
 
       {isAdmin ? (
         <Card className="mt-6 flex flex-wrap items-center justify-between gap-4 p-5">

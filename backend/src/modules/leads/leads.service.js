@@ -1,10 +1,14 @@
 // Lead management (tenant-scoped): CRUD, manual assignment and conversion to a customer.
+// Automatic assignment is in allocation.service.js.
 import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../utils/AppError.js";
 import { paginationMeta, pickChanges, searchWhere, toSkipTake } from "../../utils/listing.js";
 import { ACTIVE_LEAD_STATUSES, assertWithinPlanLimit } from "../../utils/planLimits.js";
 import { TRANSACTION_OPTIONS } from "../../utils/transaction.js";
+import { enqueueLeadAllocation } from "../../queues/leadAllocation.queue.js";
 import { customerSelect } from "../customers/customers.service.js";
+import { invalidateDashboard } from "../dashboard/dashboard.cache.js";
+import { getAllocationAccess } from "./allocation.service.js";
 
 const leadSelect = {
   id: true,
@@ -17,6 +21,7 @@ const leadSelect = {
   status: true,
   description: true,
   allocationStatus: true,
+  allocationRequestedAt: true,
   convertedAt: true,
   createdAt: true,
   updatedAt: true,
@@ -28,7 +33,7 @@ const leadSelect = {
 const leadNotFound = () => AppError.notFound("Lead not found");
 
 // ADMIN: every lead of the organization. EMPLOYEE: only leads assigned to them.
-function leadScope({ organizationId, memberId, role }) {
+export function leadScope({ organizationId, memberId, role }) {
   return { organizationId, archivedAt: null, ...(role === "ADMIN" ? {} : { assignedMemberId: memberId }) };
 }
 
@@ -76,6 +81,12 @@ const assignmentData = (memberId) => ({
   allocationStatus: memberId ? "ASSIGNED" : "NOT_REQUESTED",
 });
 
+const pendingAllocation = () => ({ allocationStatus: "PENDING", allocationRequestedAt: new Date() });
+
+// Called after the commit: the worker must be able to see the lead.
+const queueAllocation = (organizationId, lead) =>
+  enqueueLeadAllocation({ organizationId, leadId: lead.id, requestedAt: lead.allocationRequestedAt });
+
 export async function listLeads(tenant, { search, status, priority, source, assignedMemberId, ...pagination }) {
   const where = {
     AND: [
@@ -105,14 +116,17 @@ export function getLead(tenant, leadId) {
   return findLead(prisma, tenant, leadId);
 }
 
-export function createLead(tenant, userId, { assignedMemberId = null, ...input }) {
+export async function createLead(tenant, userId, { assignedMemberId = null, ...input }) {
   const { organizationId, memberId } = tenant;
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     if (assignedMemberId) await assertAssignable(tx, organizationId, assignedMemberId);
+    // PENDING is saved in the same transaction as the lead. If adding the job to Redis fails
+    // afterwards, the request isn't lost: reconciliation finds the PENDING lead.
+    const autoAllocate = !assignedMemberId && (await getAllocationAccess(tx, organizationId)).allowed;
     await assertWithinPlanLimit(tx, organizationId, "activeLeads");
 
     const lead = await tx.lead.create({
-      data: { ...input, ...assignmentData(assignedMemberId), organizationId, createdByMemberId: memberId },
+      data: { ...input, ...(autoAllocate ? pendingAllocation() : assignmentData(assignedMemberId)), organizationId, createdByMemberId: memberId },
       select: leadSelect,
     });
     await tx.auditLog.create({
@@ -127,6 +141,9 @@ export function createLead(tenant, userId, { assignedMemberId = null, ...input }
     });
     return lead;
   }, TRANSACTION_OPTIONS);
+  if (result.allocationStatus === "PENDING") await queueAllocation(organizationId, result);
+  await invalidateDashboard(organizationId);
+  return result;
 }
 
 export async function updateLead(tenant, userId, leadId, input) {
@@ -135,7 +152,7 @@ export async function updateLead(tenant, userId, leadId, input) {
     throw AppError.forbidden("Employees can only change the status of a lead");
   }
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const current = await lockLead(tx, tenant, leadId);
     assertNotConverted(current);
 
@@ -166,11 +183,13 @@ export async function updateLead(tenant, userId, leadId, input) {
     });
     return lead;
   }, TRANSACTION_OPTIONS);
+  await invalidateDashboard(organizationId);
+  return result;
 }
 
-export function assignLead(tenant, userId, leadId, memberId) {
+export async function assignLead(tenant, userId, leadId, memberId) {
   const { organizationId } = tenant;
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const current = await lockLead(tx, tenant, leadId);
     assertNotConverted(current);
 
@@ -195,6 +214,42 @@ export function assignLead(tenant, userId, leadId, memberId) {
     });
     return lead;
   }, TRANSACTION_OPTIONS);
+  await invalidateDashboard(organizationId);
+  return result;
+}
+
+// Asks for automatic assignment of an existing lead: after NO_ELIGIBLE_EMPLOYEE or FAILED, or
+// for a lead that was added before the feature was turned on.
+export async function requestAllocation(tenant, userId, leadId) {
+  const { organizationId } = tenant;
+  const lead = await prisma.$transaction(async (tx) => {
+    const current = await lockLead(tx, tenant, leadId);
+    assertNotConverted(current);
+    if (current.assignedMember) {
+      throw new AppError(409, "LEAD_ALREADY_ASSIGNED", "This lead is already assigned. Unassign it first");
+    }
+    if (!ACTIVE_LEAD_STATUSES.includes(current.status)) {
+      throw new AppError(409, "LEAD_LOST", "This lead is marked as lost. Reopen it before assigning it");
+    }
+    const { pro, enabled } = await getAllocationAccess(tx, organizationId);
+    if (!pro) throw new AppError(403, "PRO_REQUIRED", "Automatic lead assignment requires the Pro plan");
+    if (!enabled) throw new AppError(409, "AUTO_ALLOCATION_DISABLED", "Turn on automatic lead assignment first");
+    // Already waiting: only queue it again below (same job id, so no duplicate).
+    if (current.allocationStatus === "PENDING") return current;
+
+    const updated = await tx.lead.update({
+      where: { organizationId_id: { organizationId, id: leadId } },
+      data: pendingAllocation(),
+      select: leadSelect,
+    });
+    await tx.auditLog.create({
+      data: { organizationId, userId, action: "lead.allocation_requested", entityType: "LEAD", entityId: leadId },
+    });
+    return updated;
+  }, TRANSACTION_OPTIONS);
+
+  await queueAllocation(organizationId, lead);
+  return lead;
 }
 
 /**
@@ -205,9 +260,9 @@ export function assignLead(tenant, userId, leadId, memberId) {
  *  2. the status check, made after the lock, which then refuses the second request;
  *  3. the lead has a single convertedCustomerId column, so it can only ever point at one.
  */
-export function convertLead(tenant, userId, leadId) {
+export async function convertLead(tenant, userId, leadId) {
   const { organizationId, memberId } = tenant;
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const lead = await lockLead(tx, tenant, leadId);
     assertNotConverted(lead);
     if (lead.status === "LOST") {
@@ -240,11 +295,13 @@ export function convertLead(tenant, userId, leadId) {
     });
     return { lead: converted, customer };
   }, TRANSACTION_OPTIONS);
+  await invalidateDashboard(organizationId);
+  return result;
 }
 
-export function archiveLead(tenant, userId, leadId) {
+export async function archiveLead(tenant, userId, leadId) {
   const { organizationId } = tenant;
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     await lockLead(tx, tenant, leadId);
     const archivedAt = new Date();
     await tx.lead.update({ where: { organizationId_id: { organizationId, id: leadId } }, data: { archivedAt }, select: { id: true } });
@@ -253,4 +310,6 @@ export function archiveLead(tenant, userId, leadId) {
     });
     return { id: leadId, archivedAt };
   }, TRANSACTION_OPTIONS);
+  await invalidateDashboard(organizationId);
+  return result;
 }

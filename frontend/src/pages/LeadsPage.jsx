@@ -9,7 +9,7 @@ import { LeadFormDialog } from '../features/leads/LeadFormDialog.jsx'
 import { LEAD_PRIORITY, LEAD_SOURCE, LEAD_STATUS, useLeads } from '../features/leads/leads.js'
 import { useCurrentOrganization } from '../features/organizations/organizations.js'
 import { useMembers } from '../features/team/team.js'
-import { formatDate } from '../lib/format.js'
+import { autoAssignsLeads, formatDate } from '../lib/format.js'
 import { useListParams } from '../lib/useListParams.js'
 
 export function LeadsPage() {
@@ -103,6 +103,7 @@ export function LeadsPage() {
       {adding && (
         <LeadFormDialog
           organizationId={organization.id}
+          autoAssign={autoAssignsLeads(organization)}
           onClose={() => setAdding(false)}
           onSaved={(lead) => navigate(`/app/${organization.id}/leads/${lead.id}`)}
         />

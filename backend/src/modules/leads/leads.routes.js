@@ -21,5 +21,6 @@ leadsRouter.post("/", adminOnly, validate({ body: createLeadSchema }), controlle
 leadsRouter.get("/:leadId", validate({ params }), controller.getOne);
 leadsRouter.patch("/:leadId", validate({ params, body: updateLeadSchema }), controller.update);
 leadsRouter.post("/:leadId/assign", adminOnly, validate({ params, body: assignLeadSchema }), controller.assign);
+leadsRouter.post("/:leadId/allocate", adminOnly, validate({ params }), controller.allocate);
 leadsRouter.post("/:leadId/convert", validate({ params }), controller.convert);
 leadsRouter.delete("/:leadId", adminOnly, validate({ params }), controller.archive);

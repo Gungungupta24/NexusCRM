@@ -13,12 +13,12 @@ export const createOrganizationSchema = z.object({
   description: description.optional(),
 });
 
-// Only these fields can be changed here. Plan, slug and auto-allocation are managed
-// elsewhere (subscription on Day 8, auto-allocation settings on Day 5).
+// Only these fields can be changed here. Plan and slug are managed elsewhere.
 export const updateOrganizationSchema = z
   .object({
     name: name.optional(),
     description: description.nullable().optional(),
+    autoAllocationEnabled: z.boolean().optional(), // turning it on requires Pro (checked in the service)
   })
   .strict()
   .refine((data) => Object.keys(data).length > 0, "Provide at least one field to update");

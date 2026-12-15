@@ -4,6 +4,7 @@ import { AppError } from "../../utils/AppError.js";
 import { paginationMeta, pickChanges, searchWhere, toSkipTake } from "../../utils/listing.js";
 import { assertWithinPlanLimit } from "../../utils/planLimits.js";
 import { TRANSACTION_OPTIONS } from "../../utils/transaction.js";
+import { invalidateDashboard } from "../dashboard/dashboard.cache.js";
 
 export const customerSelect = {
   id: true,
@@ -35,7 +36,7 @@ const customerNotFound = () => AppError.notFound("Customer not found");
  *    a deal assigned to them.
  * Archived customers are treated as deleted.
  */
-function customerScope({ organizationId, memberId, role }) {
+export function customerScope({ organizationId, memberId, role }) {
   const scope = { organizationId, archivedAt: null };
   if (role === "ADMIN") return scope;
   return {
@@ -76,9 +77,9 @@ export function getCustomer(tenant, customerId) {
   return findCustomer(prisma, tenant, customerId);
 }
 
-export function createCustomer(tenant, userId, input) {
+export async function createCustomer(tenant, userId, input) {
   const { organizationId, memberId } = tenant;
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     await assertWithinPlanLimit(tx, organizationId, "activeCustomers");
     const customer = await tx.customer.create({
       data: { ...input, organizationId, createdByMemberId: memberId },
@@ -89,6 +90,8 @@ export function createCustomer(tenant, userId, input) {
     });
     return customer;
   }, TRANSACTION_OPTIONS);
+  await invalidateDashboard(organizationId);
+  return result;
 }
 
 export function updateCustomer(tenant, userId, customerId, input) {
@@ -120,9 +123,9 @@ export function updateCustomer(tenant, userId, customerId, input) {
 }
 
 // "Delete" = archive. Notes, deals and the originating lead still reference the row.
-export function archiveCustomer(tenant, userId, customerId) {
+export async function archiveCustomer(tenant, userId, customerId) {
   const { organizationId } = tenant;
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const archivedAt = new Date();
     // One conditional UPDATE: of two simultaneous requests only one matches a row.
     const { count } = await tx.customer.updateMany({
@@ -135,6 +138,8 @@ export function archiveCustomer(tenant, userId, customerId) {
     });
     return { id: customerId, archivedAt };
   }, TRANSACTION_OPTIONS);
+  await invalidateDashboard(organizationId);
+  return result;
 }
 
 // ── Interaction notes ───────────────────────────────────────────────────────────

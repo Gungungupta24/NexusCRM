@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { useOutletContext } from 'react-router'
-import { apiGet, apiPost } from '../../lib/api.js'
+import { apiGet, apiPatch, apiPost } from '../../lib/api.js'
 import { sessionQueryKey } from '../../lib/queryClient.js'
 
 export const organizationSchema = z.object({
@@ -26,6 +26,15 @@ export function useCreateOrganization() {
     mutationFn: (values) => apiPost('/organizations', values),
     // The new membership must appear in the session's organization list.
     onSuccess: () => queryClient.invalidateQueries({ queryKey: sessionQueryKey }),
+  })
+}
+
+export function useUpdateOrganization(organizationId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (changes) => (await apiPatch(`/organizations/${organizationId}`, changes)).organization,
+    // exact: the key is also the prefix of this organization's leads, customers, ...
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: organizationQueryKey(organizationId), exact: true }),
   })
 }
 

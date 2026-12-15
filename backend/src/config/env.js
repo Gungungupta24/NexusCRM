@@ -14,6 +14,13 @@ const envSchema = z.object({
   DIRECT_URL: z.url({ protocol: /^postgres(ql)?$/ }),
 
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+  // Put in front of every Redis key. Lets tests share a Redis server without touching real keys.
+  REDIS_KEY_PREFIX: z.string().max(50).default(""),
+
+  RATE_LIMIT_ENABLED: z.stringbool().default(true),
+  // How many reverse proxies (hosting platform, CDN) sit in front of the API. With 0, the
+  // X-Forwarded-For header is ignored, so clients can't fake their IP to dodge rate limits.
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
 
   // Secret used to sign session JWTs. Long and random; never commit it.
   JWT_SECRET: z.string().min(32, "must be at least 32 characters"),

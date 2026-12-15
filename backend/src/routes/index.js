@@ -1,9 +1,11 @@
 // Mounts every module's router under /api/v1.
 import { Router } from "express";
+import { apiRateLimit } from "../middleware/rateLimit.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { requireTenant } from "../middleware/requireTenant.js";
 import { authRouter } from "../modules/auth/auth.routes.js";
 import { customersRouter } from "../modules/customers/customers.routes.js";
+import { dashboardRouter } from "../modules/dashboard/dashboard.routes.js";
 import { healthRouter } from "../modules/health/health.routes.js";
 import { invitationsRouter, organizationInvitationsRouter } from "../modules/invitations/invitations.routes.js";
 import { leadsRouter } from "../modules/leads/leads.routes.js";
@@ -12,11 +14,16 @@ import { organizationRouter, organizationsRouter } from "../modules/organization
 
 export const apiRouter = Router();
 
+// Not rate limited: hosting platforms poll it.
 apiRouter.use("/health", healthRouter);
+// Login, registration and invitations have their own, stricter limits inside their routers.
 apiRouter.use("/auth", authRouter);
-apiRouter.use("/organizations", organizationsRouter);
 // Invite preview/accept: the invitee is not a member yet, so this is outside tenantRouter.
 apiRouter.use("/invitations", invitationsRouter);
+
+// The general limit for everything below.
+apiRouter.use(apiRateLimit);
+apiRouter.use("/organizations", organizationsRouter);
 
 // ── Tenant-scoped API ──────────────────────────────────────────────────────────
 // EVERYTHING under /organizations/:organizationId passes through requireAuth and
@@ -24,6 +31,7 @@ apiRouter.use("/invitations", invitationsRouter);
 const tenantRouter = Router({ mergeParams: true });
 apiRouter.use("/organizations/:organizationId", requireAuth, requireTenant, tenantRouter);
 
+tenantRouter.use("/dashboard", dashboardRouter);
 tenantRouter.use("/members", membersRouter);
 tenantRouter.use("/invitations", organizationInvitationsRouter);
 tenantRouter.use("/customers", customersRouter);

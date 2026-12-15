@@ -27,6 +27,11 @@ export async function assign(req, res) {
   res.json({ success: true, data: { lead } });
 }
 
+export async function allocate(req, res) {
+  const lead = await service.requestAllocation(req.tenant, req.auth.userId, req.validated.params.leadId);
+  res.status(202).json({ success: true, data: { lead } }); // 202 Accepted: the worker does the rest
+}
+
 export async function convert(req, res) {
   const result = await service.convertLead(req.tenant, req.auth.userId, req.validated.params.leadId);
   res.status(201).json({ success: true, data: result });

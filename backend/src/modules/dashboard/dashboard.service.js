@@ -1,0 +1,49 @@
+// Dashboard figures for one organization, cached in Redis (cache-aside, see utils/cache.js).
+// Deals, tasks and charts are added with their modules.
+import { prisma } from "../../config/prisma.js";
+import { LeadStatus } from "../../generated/prisma/client.ts";
+import { getOrLoad } from "../../utils/cache.js";
+import { ACTIVE_LEAD_STATUSES } from "../../utils/planLimits.js";
+import { customerScope } from "../customers/customers.service.js";
+import { leadScope } from "../leads/leads.service.js";
+import { DASHBOARD_SCOPE, DASHBOARD_TTL_SECONDS } from "./dashboard.cache.js";
+
+// Uses the same scope functions as the lists, so an employee's figures cover exactly the
+// records they can open.
+async function loadDashboard(tenant) {
+  const isAdmin = tenant.role === "ADMIN";
+  const [customers, leadGroups, unassigned] = await Promise.all([
+    prisma.customer.count({ where: customerScope(tenant) }),
+    prisma.lead.groupBy({ by: ["status"], where: leadScope(tenant), _count: { _all: true } }),
+    isAdmin
+      ? prisma.lead.count({ where: { ...leadScope(tenant), assignedMemberId: null, status: { in: ACTIVE_LEAD_STATUSES } } })
+      : undefined,
+  ]);
+
+  const byStatus = Object.fromEntries(Object.keys(LeadStatus).map((status) => [status, 0]));
+  for (const group of leadGroups) byStatus[group.status] = group._count._all;
+
+  return {
+    customers: { total: customers },
+    leads: {
+      total: Object.values(byStatus).reduce((sum, count) => sum + count, 0),
+      active: ACTIVE_LEAD_STATUSES.reduce((sum, status) => sum + byStatus[status], 0),
+      converted: byStatus.CONVERTED,
+      byStatus,
+      ...(isAdmin ? { unassigned } : {}),
+    },
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+// Admins of an organization share one copy; each employee has their own, because their
+// figures differ. The organization id is part of every key.
+export function getDashboard(tenant) {
+  return getOrLoad({
+    organizationId: tenant.organizationId,
+    scope: DASHBOARD_SCOPE,
+    variant: tenant.role === "ADMIN" ? "admin" : `employee:${tenant.memberId}`,
+    ttlSeconds: DASHBOARD_TTL_SECONDS,
+    load: () => loadDashboard(tenant),
+  });
+}
