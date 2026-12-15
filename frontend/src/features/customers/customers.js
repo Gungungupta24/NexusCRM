@@ -1,0 +1,90 @@
+// Customer data hooks and form schema.
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { z } from 'zod'
+import { apiDelete, apiGet, apiList, apiPatch, apiPost } from '../../lib/api.js'
+
+export const CUSTOMER_STATUS = {
+  ACTIVE: { label: 'Active', tone: 'green' },
+  INACTIVE: { label: 'Inactive', tone: 'neutral' },
+}
+
+const emailFormat = z.email()
+// Optional in the form: an empty input is fine (the API stores it as "no value").
+export const optionalEmail = z
+  .string()
+  .trim()
+  .max(254, 'Email is too long')
+  .refine((value) => value === '' || emailFormat.safeParse(value).success, 'Enter a valid email address')
+export const optionalText = (max) => z.string().trim().max(max, `Use at most ${max} characters`)
+export const requiredName = z.string().trim().min(1, 'Name is required').max(150, 'Name is too long')
+
+export const customerSchema = z.object({
+  name: requiredName,
+  email: optionalEmail,
+  phone: optionalText(30),
+  companyName: optionalText(150),
+  address: optionalText(500),
+  status: z.enum(Object.keys(CUSTOMER_STATUS)),
+  notes: optionalText(5000),
+})
+
+const baseUrl = (organizationId) => `/organizations/${organizationId}/customers`
+// Keys are nested, so invalidating customersKey refreshes lists, details and notes together.
+export const customersKey = (organizationId) => ['organization', organizationId, 'customers']
+const listKey = (organizationId) => [...customersKey(organizationId), 'list']
+const detailKey = (organizationId, customerId) => [...customersKey(organizationId), 'detail', customerId]
+
+export function useCustomers(organizationId, params) {
+  return useQuery({
+    queryKey: [...listKey(organizationId), params],
+    queryFn: () => apiList(baseUrl(organizationId), params),
+    placeholderData: keepPreviousData, // keep showing the old page while the next one loads
+  })
+}
+
+export function useCustomer(organizationId, customerId) {
+  return useQuery({
+    queryKey: detailKey(organizationId, customerId),
+    queryFn: async () => (await apiGet(`${baseUrl(organizationId)}/${customerId}`)).customer,
+  })
+}
+
+// Creates without a customerId, updates with one.
+export function useSaveCustomer(organizationId, customerId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (values) =>
+      (customerId
+        ? await apiPatch(`${baseUrl(organizationId)}/${customerId}`, values)
+        : await apiPost(baseUrl(organizationId), values)
+      ).customer,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: customersKey(organizationId) }),
+  })
+}
+
+export function useArchiveCustomer(organizationId, customerId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiDelete(`${baseUrl(organizationId)}/${customerId}`),
+    // Only the lists: refetching the archived customer itself would answer 404.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: listKey(organizationId) }),
+  })
+}
+
+const notesKey = (organizationId, customerId) => [...detailKey(organizationId, customerId), 'notes']
+
+export function useCustomerNotes(organizationId, customerId, page) {
+  return useQuery({
+    queryKey: [...notesKey(organizationId, customerId), page],
+    queryFn: () => apiList(`${baseUrl(organizationId)}/${customerId}/notes`, { page, pageSize: 10 }),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useAddNote(organizationId, customerId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (values) => apiPost(`${baseUrl(organizationId)}/${customerId}/notes`, values),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: notesKey(organizationId, customerId) }),
+  })
+}

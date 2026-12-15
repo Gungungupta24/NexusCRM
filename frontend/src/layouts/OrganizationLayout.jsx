@@ -2,7 +2,7 @@
 // organization name, plan badge and profile menu. It loads the organization (which also
 // proves membership: the API answers 404 for non-members) and passes it to the pages.
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, LayoutDashboard, Menu, Users, X } from 'lucide-react'
+import { ArrowLeftRight, Contact, LayoutDashboard, Menu, Target, Users, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useParams } from 'react-router'
 import { ProfileMenu } from '../components/ProfileMenu.jsx'
@@ -14,9 +14,11 @@ import { sessionQueryKey } from '../lib/queryClient.js'
 
 // Role-specific navigation: each item lists the roles that see it. Hiding a link is only
 // a convenience; the API enforces the same rule (requireRole) on every request.
-// Later modules (customers, leads, deals, tasks) are added here on the day they are built.
+// Later modules (deals, tasks) are added here on the day they are built.
 const NAV_ITEMS = [
   { path: '', label: 'Dashboard', icon: LayoutDashboard, roles: ['ADMIN', 'EMPLOYEE'] },
+  { path: 'leads', label: 'Leads', icon: Target, roles: ['ADMIN', 'EMPLOYEE'] },
+  { path: 'customers', label: 'Customers', icon: Contact, roles: ['ADMIN', 'EMPLOYEE'] },
   { path: 'employees', label: 'Employees', icon: Users, roles: ['ADMIN'] },
 ]
 

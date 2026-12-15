@@ -69,7 +69,11 @@ export function DashboardPage() {
         <Card className="mt-6 p-5">
           <h2 className="font-semibold text-slate-900">You’re all set</h2>
           <p className="mt-1 text-sm text-slate-600">
-            Customers, leads and tasks assigned to you will show up here. Your organization’s admins manage team access.
+            Open{' '}
+            <Link to={`/app/${organization.id}/leads`} className="font-medium text-indigo-600 hover:text-indigo-700">
+              Leads
+            </Link>{' '}
+            to see what is assigned to you. Your organization’s admins manage team access.
           </p>
         </Card>
       )}

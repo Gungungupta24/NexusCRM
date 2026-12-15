@@ -1,0 +1,256 @@
+// Lead management (tenant-scoped): CRUD, manual assignment and conversion to a customer.
+import { prisma } from "../../config/prisma.js";
+import { AppError } from "../../utils/AppError.js";
+import { paginationMeta, pickChanges, searchWhere, toSkipTake } from "../../utils/listing.js";
+import { ACTIVE_LEAD_STATUSES, assertWithinPlanLimit } from "../../utils/planLimits.js";
+import { TRANSACTION_OPTIONS } from "../../utils/transaction.js";
+import { customerSelect } from "../customers/customers.service.js";
+
+const leadSelect = {
+  id: true,
+  name: true,
+  email: true,
+  phone: true,
+  companyName: true,
+  source: true,
+  priority: true,
+  status: true,
+  description: true,
+  allocationStatus: true,
+  convertedAt: true,
+  createdAt: true,
+  updatedAt: true,
+  assignedMember: { select: { id: true, isActive: true, user: { select: { name: true } } } },
+  createdBy: { select: { id: true, user: { select: { name: true } } } },
+  convertedCustomer: { select: { id: true, name: true, archivedAt: true } },
+};
+
+const leadNotFound = () => AppError.notFound("Lead not found");
+
+// ADMIN: every lead of the organization. EMPLOYEE: only leads assigned to them.
+function leadScope({ organizationId, memberId, role }) {
+  return { organizationId, archivedAt: null, ...(role === "ADMIN" ? {} : { assignedMemberId: memberId }) };
+}
+
+async function findLead(db, tenant, leadId) {
+  const lead = await db.lead.findFirst({ where: { id: leadId, ...leadScope(tenant) }, select: leadSelect });
+  if (!lead) throw leadNotFound();
+  return lead;
+}
+
+/**
+ * Reads a lead that is about to be changed, after locking its row.
+ *
+ * SELECT ... FOR UPDATE makes any other transaction that wants to change the same lead wait
+ * until we commit. So what we check here (status, assignee, not converted) is still true when
+ * we write. All lead changes go through this function.
+ */
+async function lockLead(tx, tenant, leadId) {
+  await tx.$queryRaw`
+    SELECT "id" FROM "Lead"
+    WHERE "organizationId" = ${tenant.organizationId}::uuid AND "id" = ${leadId}::uuid
+    FOR UPDATE`;
+  return findLead(tx, tenant, leadId);
+}
+
+function assertNotConverted(lead) {
+  if (lead.status === "CONVERTED" || lead.convertedCustomer) {
+    throw new AppError(409, "LEAD_ALREADY_CONVERTED", "This lead has already been converted to a customer");
+  }
+}
+
+// The composite foreign key already blocks members of other organizations; this check gives
+// a clear error and also refuses deactivated members.
+async function assertAssignable(tx, organizationId, memberId) {
+  const member = await tx.organizationMember.findFirst({
+    where: { id: memberId, organizationId, isActive: true },
+    select: { id: true },
+  });
+  if (!member) {
+    throw new AppError(400, "INVALID_ASSIGNEE", "Choose an active member of this organization");
+  }
+}
+
+const assignmentData = (memberId) => ({
+  assignedMemberId: memberId,
+  allocationStatus: memberId ? "ASSIGNED" : "NOT_REQUESTED",
+});
+
+export async function listLeads(tenant, { search, status, priority, source, assignedMemberId, ...pagination }) {
+  const where = {
+    AND: [
+      leadScope(tenant),
+      {
+        status,
+        priority,
+        source,
+        assignedMemberId: assignedMemberId === "unassigned" ? null : assignedMemberId, // undefined = no filter
+      },
+      searchWhere(search, ["name", "email", "phone", "companyName"]),
+    ],
+  };
+  const [leads, total] = await Promise.all([
+    prisma.lead.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      ...toSkipTake(pagination),
+      select: leadSelect,
+    }),
+    prisma.lead.count({ where }),
+  ]);
+  return { leads, meta: paginationMeta(pagination, total) };
+}
+
+export function getLead(tenant, leadId) {
+  return findLead(prisma, tenant, leadId);
+}
+
+export function createLead(tenant, userId, { assignedMemberId = null, ...input }) {
+  const { organizationId, memberId } = tenant;
+  return prisma.$transaction(async (tx) => {
+    if (assignedMemberId) await assertAssignable(tx, organizationId, assignedMemberId);
+    await assertWithinPlanLimit(tx, organizationId, "activeLeads");
+
+    const lead = await tx.lead.create({
+      data: { ...input, ...assignmentData(assignedMemberId), organizationId, createdByMemberId: memberId },
+      select: leadSelect,
+    });
+    await tx.auditLog.create({
+      data: {
+        organizationId,
+        userId,
+        action: "lead.created",
+        entityType: "LEAD",
+        entityId: lead.id,
+        metadata: { assignedMemberId },
+      },
+    });
+    return lead;
+  }, TRANSACTION_OPTIONS);
+}
+
+export async function updateLead(tenant, userId, leadId, input) {
+  const { organizationId, role } = tenant;
+  if (role !== "ADMIN" && Object.keys(input).some((field) => field !== "status")) {
+    throw AppError.forbidden("Employees can only change the status of a lead");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const current = await lockLead(tx, tenant, leadId);
+    assertNotConverted(current);
+
+    const changes = pickChanges(current, input);
+    if (Object.keys(changes).length === 0) return current;
+
+    // Reopening a LOST lead makes it active again, so it needs a free slot in the plan.
+    const reopens = changes.status && !ACTIVE_LEAD_STATUSES.includes(current.status);
+    if (reopens) await assertWithinPlanLimit(tx, organizationId, "activeLeads");
+
+    const lead = await tx.lead.update({
+      where: { organizationId_id: { organizationId, id: leadId } },
+      data: changes,
+      select: leadSelect,
+    });
+    await tx.auditLog.create({
+      data: {
+        organizationId,
+        userId,
+        action: changes.status ? "lead.status_changed" : "lead.updated",
+        entityType: "LEAD",
+        entityId: leadId,
+        metadata: {
+          changedFields: Object.keys(changes),
+          ...(changes.status ? { from: current.status, to: changes.status } : {}),
+        },
+      },
+    });
+    return lead;
+  }, TRANSACTION_OPTIONS);
+}
+
+export function assignLead(tenant, userId, leadId, memberId) {
+  const { organizationId } = tenant;
+  return prisma.$transaction(async (tx) => {
+    const current = await lockLead(tx, tenant, leadId);
+    assertNotConverted(current);
+
+    const previousMemberId = current.assignedMember?.id ?? null;
+    if (previousMemberId === memberId) return current;
+    if (memberId) await assertAssignable(tx, organizationId, memberId);
+
+    const lead = await tx.lead.update({
+      where: { organizationId_id: { organizationId, id: leadId } },
+      data: assignmentData(memberId),
+      select: leadSelect,
+    });
+    await tx.auditLog.create({
+      data: {
+        organizationId,
+        userId,
+        action: memberId ? "lead.assigned" : "lead.unassigned",
+        entityType: "LEAD",
+        entityId: leadId,
+        metadata: { from: previousMemberId, to: memberId },
+      },
+    });
+    return lead;
+  }, TRANSACTION_OPTIONS);
+}
+
+/**
+ * Converts a lead into a customer: creates the customer AND marks the lead, or neither.
+ *
+ * Three layers prevent a second customer from the same lead:
+ *  1. the row lock: a simultaneous second request waits for the first to commit;
+ *  2. the status check, made after the lock, which then refuses the second request;
+ *  3. the lead has a single convertedCustomerId column, so it can only ever point at one.
+ */
+export function convertLead(tenant, userId, leadId) {
+  const { organizationId, memberId } = tenant;
+  return prisma.$transaction(async (tx) => {
+    const lead = await lockLead(tx, tenant, leadId);
+    assertNotConverted(lead);
+    if (lead.status === "LOST") {
+      throw new AppError(409, "LEAD_LOST", "This lead is marked as lost. Reopen it before converting");
+    }
+    await assertWithinPlanLimit(tx, organizationId, "activeCustomers");
+
+    const customer = await tx.customer.create({
+      data: {
+        organizationId,
+        createdByMemberId: memberId,
+        name: lead.name,
+        email: lead.email,
+        phone: lead.phone,
+        companyName: lead.companyName,
+        notes: lead.description,
+      },
+      select: customerSelect,
+    });
+    const converted = await tx.lead.update({
+      where: { organizationId_id: { organizationId, id: leadId } },
+      data: { status: "CONVERTED", convertedCustomerId: customer.id, convertedAt: new Date() },
+      select: leadSelect,
+    });
+    await tx.auditLog.createMany({
+      data: [
+        { organizationId, userId, action: "lead.converted", entityType: "LEAD", entityId: leadId, metadata: { customerId: customer.id } },
+        { organizationId, userId, action: "customer.created", entityType: "CUSTOMER", entityId: customer.id, metadata: { fromLeadId: leadId } },
+      ],
+    });
+    return { lead: converted, customer };
+  }, TRANSACTION_OPTIONS);
+}
+
+export function archiveLead(tenant, userId, leadId) {
+  const { organizationId } = tenant;
+  return prisma.$transaction(async (tx) => {
+    await lockLead(tx, tenant, leadId);
+    const archivedAt = new Date();
+    await tx.lead.update({ where: { organizationId_id: { organizationId, id: leadId } }, data: { archivedAt }, select: { id: true } });
+    await tx.auditLog.create({
+      data: { organizationId, userId, action: "lead.archived", entityType: "LEAD", entityId: leadId },
+    });
+    return { id: leadId, archivedAt };
+  }, TRANSACTION_OPTIONS);
+}

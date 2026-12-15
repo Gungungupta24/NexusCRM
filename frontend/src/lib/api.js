@@ -51,3 +51,9 @@ api.interceptors.response.use(
 export const apiGet = async (url, config) => (await api.get(url, config)).data.data
 export const apiPost = async (url, body) => (await api.post(url, body)).data.data
 export const apiPatch = async (url, body) => (await api.patch(url, body)).data.data
+export const apiDelete = async (url) => (await api.delete(url)).data.data
+// Paginated lists also need `meta` ({ page, pageSize, total, totalPages }).
+export const apiList = async (url, params) => {
+  const { data, meta } = (await api.get(url, { params })).data
+  return { ...data, meta }
+}

@@ -14,8 +14,10 @@ export const invitationSchema = z.object({
 const membersKey = (organizationId) => ['organization', organizationId, 'members']
 const invitationsKey = (organizationId) => ['organization', organizationId, 'invitations']
 
-export function useMembers(organizationId) {
+// Admin-only API: pass { enabled: false } on pages that employees can open too.
+export function useMembers(organizationId, { enabled = true } = {}) {
   return useQuery({
+    enabled,
     queryKey: membersKey(organizationId),
     queryFn: async () => (await apiGet(`/organizations/${organizationId}/members`)).members,
   })

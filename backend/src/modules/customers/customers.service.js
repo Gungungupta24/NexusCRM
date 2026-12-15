@@ -1,0 +1,164 @@
+// Customer management (tenant-scoped). `tenant` is req.tenant, verified by requireTenant.
+import { prisma } from "../../config/prisma.js";
+import { AppError } from "../../utils/AppError.js";
+import { paginationMeta, pickChanges, searchWhere, toSkipTake } from "../../utils/listing.js";
+import { assertWithinPlanLimit } from "../../utils/planLimits.js";
+import { TRANSACTION_OPTIONS } from "../../utils/transaction.js";
+
+export const customerSelect = {
+  id: true,
+  name: true,
+  email: true,
+  phone: true,
+  companyName: true,
+  address: true,
+  status: true,
+  notes: true,
+  createdAt: true,
+  updatedAt: true,
+  createdBy: { select: { id: true, user: { select: { name: true } } } },
+};
+
+const noteSelect = {
+  id: true,
+  body: true,
+  createdAt: true,
+  author: { select: { id: true, user: { select: { name: true } } } },
+};
+
+const customerNotFound = () => AppError.notFound("Customer not found");
+
+/**
+ * The customers this member may see and edit. EVERY customer query goes through it.
+ *  - ADMIN: all customers of the organization.
+ *  - EMPLOYEE: customers they created, that came from a lead assigned to them, or that have
+ *    a deal assigned to them.
+ * Archived customers are treated as deleted.
+ */
+function customerScope({ organizationId, memberId, role }) {
+  const scope = { organizationId, archivedAt: null };
+  if (role === "ADMIN") return scope;
+  return {
+    ...scope,
+    OR: [
+      { createdByMemberId: memberId },
+      { convertedFrom: { is: { assignedMemberId: memberId } } },
+      { deals: { some: { assignedMemberId: memberId } } },
+    ],
+  };
+}
+
+async function findCustomer(db, tenant, customerId, select = customerSelect) {
+  const customer = await db.customer.findFirst({ where: { id: customerId, ...customerScope(tenant) }, select });
+  if (!customer) throw customerNotFound();
+  return customer;
+}
+
+export async function listCustomers(tenant, { search, status, ...pagination }) {
+  // AND, because the scope and the search each contain their own OR: merging the objects
+  // would let one OR overwrite the other, and the search would bypass the access rule.
+  const where = {
+    AND: [customerScope(tenant), status ? { status } : {}, searchWhere(search, ["name", "email", "phone", "companyName"])],
+  };
+  const [customers, total] = await Promise.all([
+    prisma.customer.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], // id breaks ties, so pages never overlap
+      ...toSkipTake(pagination),
+      select: customerSelect,
+    }),
+    prisma.customer.count({ where }),
+  ]);
+  return { customers, meta: paginationMeta(pagination, total) };
+}
+
+export function getCustomer(tenant, customerId) {
+  return findCustomer(prisma, tenant, customerId);
+}
+
+export function createCustomer(tenant, userId, input) {
+  const { organizationId, memberId } = tenant;
+  return prisma.$transaction(async (tx) => {
+    await assertWithinPlanLimit(tx, organizationId, "activeCustomers");
+    const customer = await tx.customer.create({
+      data: { ...input, organizationId, createdByMemberId: memberId },
+      select: customerSelect,
+    });
+    await tx.auditLog.create({
+      data: { organizationId, userId, action: "customer.created", entityType: "CUSTOMER", entityId: customer.id },
+    });
+    return customer;
+  }, TRANSACTION_OPTIONS);
+}
+
+export function updateCustomer(tenant, userId, customerId, input) {
+  const { organizationId } = tenant;
+  return prisma.$transaction(async (tx) => {
+    const current = await findCustomer(tx, tenant, customerId);
+    const changes = pickChanges(current, input);
+    if (Object.keys(changes).length === 0) return current;
+
+    const customer = await tx.customer.update({
+      // archivedAt again: if it was archived since the read above, this is a 404.
+      where: { organizationId_id: { organizationId, id: customerId }, archivedAt: null },
+      data: changes,
+      select: customerSelect,
+    });
+    await tx.auditLog.create({
+      data: {
+        organizationId,
+        userId,
+        action: "customer.updated",
+        entityType: "CUSTOMER",
+        entityId: customerId,
+        // Field names only: personal data does not belong in the audit log.
+        metadata: { changedFields: Object.keys(changes) },
+      },
+    });
+    return customer;
+  }, TRANSACTION_OPTIONS);
+}
+
+// "Delete" = archive. Notes, deals and the originating lead still reference the row.
+export function archiveCustomer(tenant, userId, customerId) {
+  const { organizationId } = tenant;
+  return prisma.$transaction(async (tx) => {
+    const archivedAt = new Date();
+    // One conditional UPDATE: of two simultaneous requests only one matches a row.
+    const { count } = await tx.customer.updateMany({
+      where: { id: customerId, ...customerScope(tenant) },
+      data: { archivedAt },
+    });
+    if (count === 0) throw customerNotFound();
+    await tx.auditLog.create({
+      data: { organizationId, userId, action: "customer.archived", entityType: "CUSTOMER", entityId: customerId },
+    });
+    return { id: customerId, archivedAt };
+  }, TRANSACTION_OPTIONS);
+}
+
+// ── Interaction notes ───────────────────────────────────────────────────────────
+
+export async function listNotes(tenant, customerId, pagination) {
+  await findCustomer(prisma, tenant, customerId, { id: true }); // access check
+  const where = { organizationId: tenant.organizationId, customerId };
+  const [notes, total] = await Promise.all([
+    prisma.customerNote.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      ...toSkipTake(pagination),
+      select: noteSelect,
+    }),
+    prisma.customerNote.count({ where }),
+  ]);
+  return { notes, meta: paginationMeta(pagination, total) };
+}
+
+export async function addNote(tenant, customerId, body) {
+  await findCustomer(prisma, tenant, customerId, { id: true });
+  // The note itself records who wrote what and when, so it needs no extra audit entry.
+  return prisma.customerNote.create({
+    data: { organizationId: tenant.organizationId, customerId, authorMemberId: tenant.memberId, body },
+    select: noteSelect,
+  });
+}

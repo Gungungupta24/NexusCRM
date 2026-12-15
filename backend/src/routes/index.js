@@ -3,8 +3,10 @@ import { Router } from "express";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { requireTenant } from "../middleware/requireTenant.js";
 import { authRouter } from "../modules/auth/auth.routes.js";
+import { customersRouter } from "../modules/customers/customers.routes.js";
 import { healthRouter } from "../modules/health/health.routes.js";
 import { invitationsRouter, organizationInvitationsRouter } from "../modules/invitations/invitations.routes.js";
+import { leadsRouter } from "../modules/leads/leads.routes.js";
 import { membersRouter } from "../modules/members/members.routes.js";
 import { organizationRouter, organizationsRouter } from "../modules/organizations/organizations.routes.js";
 
@@ -24,5 +26,6 @@ apiRouter.use("/organizations/:organizationId", requireAuth, requireTenant, tena
 
 tenantRouter.use("/members", membersRouter);
 tenantRouter.use("/invitations", organizationInvitationsRouter);
+tenantRouter.use("/customers", customersRouter);
+tenantRouter.use("/leads", leadsRouter);
 tenantRouter.use("/", organizationRouter);
-// Next: "/customers", "/leads", ...

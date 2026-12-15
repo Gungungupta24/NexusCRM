@@ -41,3 +41,26 @@ export async function inviteMember(adminAgent, organizationId, { email = uniqueE
 export function addMember(organizationId, userId, { role = "EMPLOYEE", isActive = true } = {}) {
   return prisma.organizationMember.create({ data: { organizationId, userId, role, isActive } });
 }
+
+// State-changing request with the Origin header a browser would send.
+//   send(agent, "post", url, body)
+export function send(agent, method, url, body) {
+  return agent[method](url).set("Origin", FRONTEND_ORIGIN).send(body);
+}
+
+// Bulk rows inserted directly, for tests about plan limits and pagination.
+export function addCustomers(organizationId, createdByMemberId, count, data = {}) {
+  return prisma.customer.createMany({
+    data: Array.from({ length: count }, (_, i) => ({ organizationId, createdByMemberId, name: `Bulk customer ${i}`, ...data })),
+  });
+}
+
+export function addLeads(organizationId, createdByMemberId, count, data = {}) {
+  return prisma.lead.createMany({
+    data: Array.from({ length: count }, (_, i) => ({ organizationId, createdByMemberId, name: `Bulk lead ${i}`, ...data })),
+  });
+}
+
+export function setSubscription(organizationId, { plan, expiresAt }) {
+  return prisma.subscription.update({ where: { organizationId }, data: { plan, expiresAt } });
+}
