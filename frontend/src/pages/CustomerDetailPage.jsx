@@ -1,4 +1,4 @@
-// One customer: contact details, edit, archive (admin), deals and the interaction history.
+// One customer: contact details, edit, archive (admin), deals, tasks and the interaction history.
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Archive, Pencil } from 'lucide-react'
 import { useState } from 'react'
@@ -13,6 +13,7 @@ import { CustomerFormDialog } from '../features/customers/CustomerFormDialog.jsx
 import { CUSTOMER_STATUS, useAddNote, useArchiveCustomer, useCustomer, useCustomerNotes } from '../features/customers/customers.js'
 import { CustomerDeals } from '../features/deals/CustomerDeals.jsx'
 import { useCurrentOrganization } from '../features/organizations/organizations.js'
+import { RelatedTasks } from '../features/tasks/RelatedTasks.jsx'
 import { applyServerErrors, formErrorMessage } from '../lib/forms.js'
 import { formatDate, formatDateTime } from '../lib/format.js'
 
@@ -145,6 +146,7 @@ export function CustomerDetailPage() {
         </Card>
         {/* key: switching to another customer starts with a fresh form and page 1 */}
         <CustomerDeals key={`deals-${customer.id}`} organizationId={organization.id} customer={customer} isAdmin={membership.role === 'ADMIN'} />
+        <RelatedTasks key={`tasks-${customer.id}`} organization={organization} customer={customer} isAdmin={membership.role === 'ADMIN'} />
         <NotesCard key={customer.id} organizationId={organization.id} customerId={customer.id} />
       </div>
 

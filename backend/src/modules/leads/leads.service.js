@@ -9,6 +9,7 @@ import { enqueueLeadAllocation } from "../../queues/leadAllocation.queue.js";
 import { customerSelect } from "../customers/customers.service.js";
 import { invalidateDashboard } from "../dashboard/dashboard.cache.js";
 import { assertAssignable } from "../members/members.service.js";
+import { notify } from "../notifications/notifications.service.js";
 import { getAllocationAccess } from "./allocation.service.js";
 
 const leadSelect = {
@@ -70,6 +71,21 @@ const assignmentData = (memberId) => ({
   allocationStatus: memberId ? "ASSIGNED" : "NOT_REQUESTED",
 });
 
+// People don't need to be told what they did themselves.
+async function notifyAssignee(tx, tenant, lead) {
+  const memberId = lead.assignedMember?.id;
+  if (!memberId || memberId === tenant.memberId) return;
+  await notify(tx, {
+    organizationId: tenant.organizationId,
+    memberId,
+    type: "LEAD_ASSIGNED",
+    title: "New lead assigned to you",
+    message: lead.name,
+    relatedEntityType: "LEAD",
+    relatedEntityId: lead.id,
+  });
+}
+
 const pendingAllocation = () => ({ allocationStatus: "PENDING", allocationRequestedAt: new Date() });
 
 // Called after the commit: the worker must be able to see the lead.
@@ -128,6 +144,7 @@ export async function createLead(tenant, userId, { assignedMemberId = null, ...i
         metadata: { assignedMemberId },
       },
     });
+    await notifyAssignee(tx, tenant, lead);
     return lead;
   }, TRANSACTION_OPTIONS);
   if (result.allocationStatus === "PENDING") await queueAllocation(organizationId, result);
@@ -201,6 +218,7 @@ export async function assignLead(tenant, userId, leadId, memberId) {
         metadata: { from: previousMemberId, to: memberId },
       },
     });
+    await notifyAssignee(tx, tenant, lead);
     return lead;
   }, TRANSACTION_OPTIONS);
   await invalidateDashboard(organizationId);

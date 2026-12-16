@@ -17,7 +17,10 @@ export function searchWhere(search, fields) {
   return { OR: fields.map((field) => ({ [field]: { contains, mode: "insensitive" } })) };
 }
 
+// Two Date objects are never === each other, even for the same moment.
+const comparable = (value) => (value instanceof Date ? value.getTime() : value);
+
 // Keeps only the fields whose value really differs, so repeating a PATCH is a no-op.
 export function pickChanges(current, input) {
-  return Object.fromEntries(Object.entries(input).filter(([key, value]) => value !== undefined && value !== current[key]));
+  return Object.fromEntries(Object.entries(input).filter(([key, value]) => value !== undefined && comparable(value) !== comparable(current[key])));
 }

@@ -1,58 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { Dialog } from '../../components/Dialog.jsx'
-import { SearchInput } from '../../components/listing.jsx'
 import { Alert, Button, Field, Input, Select, Textarea } from '../../components/ui.jsx'
-import { applyServerErrors, formErrorMessage, pickDirty } from '../../lib/forms.js'
-import { useCustomers } from '../customers/customers.js'
+import { applyServerErrors, formErrorMessage, pickDirty, rejectIncompleteDates } from '../../lib/forms.js'
+import { CustomerField } from '../customers/CustomerField.jsx'
 import { useMembers } from '../team/team.js'
 import { dealSchema, useSaveDeal } from './deals.js'
-
-const CUSTOMER_OPTIONS = 50
-
-// The customer of a new deal. The search box appears only when there are too many to list.
-function CustomerField({ organizationId, error, registration }) {
-  const [search, setSearch] = useState('')
-  const [chosen, setChosen] = useState(null)
-  const query = useCustomers(organizationId, { search: search || undefined, page: 1, pageSize: CUSTOMER_OPTIONS })
-  const found = query.data?.customers ?? []
-  // The chosen customer stays in the list even if a new search doesn't match them.
-  const options = chosen && !found.some((customer) => customer.id === chosen.id) ? [chosen, ...found] : found
-  const { onChange, ...field } = registration
-
-  return (
-    <div className="space-y-2">
-      <Field
-        label="Customer"
-        error={error ?? query.error?.message}
-        hint={query.data && !search && found.length === 0 ? 'There are no customers yet. Add a customer first.' : undefined}
-      >
-        {(a11y) => (
-          <Select
-            {...a11y}
-            {...field}
-            onChange={(event) => {
-              setChosen(options.find((customer) => customer.id === event.target.value) ?? null)
-              return onChange(event)
-            }}
-          >
-            <option value="">{query.isPending ? 'Loading customers' : 'Choose a customer'}</option>
-            {options.map((customer) => (
-              <option key={customer.id} value={customer.id}>
-                {customer.companyName ? `${customer.name} (${customer.companyName})` : customer.name}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
-      {(search || query.data?.meta.total > CUSTOMER_OPTIONS) && (
-        <SearchInput label="Search customers to narrow the list" value={search} onChange={setSearch} />
-      )}
-    </div>
-  )
-}
 
 // Adds a deal (for `customer`, if given) or edits the one passed in `deal`.
 // The stage and assignee of an existing deal are changed on its page.
@@ -67,7 +21,7 @@ export function DealFormDialog({ organizationId, isAdmin, customer, deal, onClos
     setError,
     formState: { errors, dirtyFields },
   } = useForm({
-    resolver: zodResolver(dealSchema),
+    resolver: rejectIncompleteDates(zodResolver(dealSchema)),
     defaultValues: {
       title: deal?.title ?? '',
       customerId: fixedCustomer?.id ?? '',
@@ -106,7 +60,12 @@ export function DealFormDialog({ organizationId, isAdmin, customer, deal, onClos
             Customer: <span className="font-medium text-slate-900">{fixedCustomer.name}</span>
           </p>
         ) : (
-          <CustomerField organizationId={organizationId} error={errors.customerId?.message} registration={register('customerId')} />
+          <CustomerField
+            organizationId={organizationId}
+            emptyHint="There are no customers yet. Add a customer first."
+            error={errors.customerId?.message}
+            registration={register('customerId')}
+          />
         )}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Deal value (₹)" error={errors.amount?.message}>

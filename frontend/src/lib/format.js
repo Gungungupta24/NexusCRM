@@ -13,6 +13,16 @@ export const formatDay = (day) => (day ? dayFormat.format(new Date(day)) : '')
 // Today in the user's own time zone, as "YYYY-MM-DD" (the Swedish locale uses that format).
 export const today = () => new Date().toLocaleDateString('sv-SE')
 
+// <input type="datetime-local"> works with the user's local time, without a time zone
+// ("2026-12-31T18:30"); the API works with UTC. These two convert between them.
+export function toLocalInput(iso) {
+  if (!iso) return ''
+  const date = new Date(iso)
+  const pad = (number) => String(number).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+export const fromLocalInput = (value) => (value ? new Date(value).toISOString() : null)
+
 export function initials(name = '') {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts.at(-1)[0] : '')).toUpperCase() || '?'

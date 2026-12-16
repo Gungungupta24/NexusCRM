@@ -174,8 +174,11 @@ describe("eligibility and changes while waiting", () => {
     expect(await getLead(manual.id)).toMatchObject({ assignedMemberId: ravi.id });
     expect(await getLead(lost.id)).toMatchObject({ assignedMemberId: null, allocationStatus: "NOT_REQUESTED" });
     expect(await getLead(expired.id)).toMatchObject({ assignedMemberId: null, allocationStatus: "NOT_REQUESTED" });
-    expect(await prisma.notification.count()).toBe(0);
-  });
+    // Only the manual assignment told somebody; the skipped jobs did not.
+    const notifications = await prisma.notification.findMany();
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({ memberId: ravi.id, relatedEntityId: manual.id, deduplicationKey: null });
+  }, 60_000);
 
   it("does not request allocation when an assignee is chosen, the switch is off, or the plan is Free", async () => {
     expect(await createLead({ assignedMemberId: ravi.id })).toMatchObject({ allocationStatus: "ASSIGNED" });

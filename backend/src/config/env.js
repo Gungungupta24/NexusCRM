@@ -4,6 +4,9 @@
 import "dotenv/config";
 import { z } from "zod";
 
+// `SMTP_HOST=` (present but empty) in .env means "not set".
+const optional = (schema) => z.preprocess((value) => (value === "" ? undefined : value), schema.optional());
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(5000),
@@ -39,7 +42,19 @@ const envSchema = z.object({
         .map((origin) => origin.trim())
         .filter(Boolean),
     ),
-});
+
+  // Where the frontend runs: used for links in emails.
+  APP_URL: z.url({ protocol: /^https?$/ }).default("http://localhost:5173"),
+
+  // Email is optional: without SMTP_HOST the app works, but sends no emails.
+  SMTP_HOST: optional(z.string()),
+  SMTP_PORT: optional(z.coerce.number().int().positive()).transform((port) => port ?? 587),
+  SMTP_USER: optional(z.string()),
+  SMTP_PASSWORD: optional(z.string()),
+  EMAIL_FROM: optional(z.string()), // e.g. NexusCRM <no-reply@example.com>
+})
+  .refine((value) => !value.SMTP_HOST || value.EMAIL_FROM, { path: ["EMAIL_FROM"], message: "is required when SMTP_HOST is set" })
+  .refine((value) => !value.SMTP_USER === !value.SMTP_PASSWORD, { path: ["SMTP_PASSWORD"], message: "SMTP_USER and SMTP_PASSWORD belong together" });
 
 const parsed = envSchema.safeParse(process.env);
 

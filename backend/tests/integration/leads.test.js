@@ -114,7 +114,7 @@ describe("assignment", () => {
 
     const audit = await prisma.auditLog.findMany({ where: { entityId: lead.id }, orderBy: { createdAt: "asc" } });
     expect(audit.map((a) => a.action)).toEqual(["lead.created", "lead.assigned", "lead.assigned", "lead.unassigned"]);
-  });
+  }, 60_000);
 
   it("refuses deactivated members and members of other organizations, on assign and on create", async () => {
     const lead = await createLead(admin.agent, org.id);

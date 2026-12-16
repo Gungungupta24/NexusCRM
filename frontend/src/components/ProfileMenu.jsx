@@ -1,7 +1,8 @@
 import { Building2, ChevronDown, LogOut, Plus } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { useLogout, useSession } from '../features/auth/session.js'
+import { useDismiss } from '../lib/useDismiss.js'
 import { Avatar } from './ui.jsx'
 
 const itemClass =
@@ -11,24 +12,7 @@ export function ProfileMenu() {
   const { data: session } = useSession()
   const logout = useLogout()
   const [open, setOpen] = useState(false)
-  const containerRef = useRef(null)
-
-  // Close on a click outside the menu or on Escape.
-  useEffect(() => {
-    if (!open) return undefined
-    const onPointerDown = (event) => {
-      if (!containerRef.current?.contains(event.target)) setOpen(false)
-    }
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open])
+  const containerRef = useDismiss(open, () => setOpen(false))
 
   if (!session) return null
   const { user } = session

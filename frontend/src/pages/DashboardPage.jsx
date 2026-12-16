@@ -1,6 +1,6 @@
 // Organization home. Employees see figures for their own records (decided by the API).
-// Tasks and charts are added with their modules.
-import { ArrowRight, Contact, CreditCard, KanbanSquare, Target, Trophy, UserCheck, UserX, Users } from 'lucide-react'
+// Charts are added with the analytics module.
+import { ArrowRight, Contact, CreditCard, KanbanSquare, ListTodo, Target, Trophy, UserCheck, UserX, Users } from 'lucide-react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { Alert, Button, Card } from '../components/ui.jsx'
@@ -96,6 +96,12 @@ export function DashboardPage() {
           label="Won Deal Value"
           value={figure(stats && formatMoney(stats.deals.wonValue))}
           detail={stats && `${stats.deals.won} won, ${stats.deals.lost} lost`}
+        />
+        <StatCard
+          icon={ListTodo}
+          label={isAdmin ? 'Open tasks' : 'Your open tasks'}
+          value={figure(stats?.tasks.open)}
+          detail={stats && `${stats.tasks.overdue} overdue`}
         />
         {isAdmin && (
           <StatCard icon={UserX} label="Unassigned leads" value={figure(stats?.leads.unassigned)} detail="Active leads nobody works on" />

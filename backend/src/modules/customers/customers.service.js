@@ -34,7 +34,7 @@ const customerNotFound = () => AppError.notFound("Customer not found");
  * The customers this member may see and edit. EVERY customer query goes through it.
  *  - ADMIN: all customers of the organization.
  *  - EMPLOYEE: customers they created, that came from a lead assigned to them, or that have
- *    a deal assigned to them.
+ *    a deal or a task assigned to them (a follow-up needs the contact details).
  * Archived customers are treated as deleted.
  */
 export function customerScope({ organizationId, memberId, role }) {
@@ -46,6 +46,7 @@ export function customerScope({ organizationId, memberId, role }) {
       { createdByMemberId: memberId },
       { convertedFrom: { is: { assignedMemberId: memberId } } },
       { deals: { some: { assignedMemberId: memberId } } },
+      { tasks: { some: { assignedMemberId: memberId } } },
     ],
   };
 }

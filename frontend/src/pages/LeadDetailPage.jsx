@@ -1,4 +1,4 @@
-// One lead: details, status, assignment (admin), conversion to a customer, archive (admin).
+// One lead: details, status, assignment (admin), tasks, conversion to a customer, archive (admin).
 import { Archive, Pencil, UserCheck } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -19,6 +19,7 @@ import {
   useSaveLead,
 } from '../features/leads/leads.js'
 import { useCurrentOrganization } from '../features/organizations/organizations.js'
+import { RelatedTasks } from '../features/tasks/RelatedTasks.jsx'
 import { useMembers } from '../features/team/team.js'
 import { autoAssignsLeads, formatDate, formatDateTime } from '../lib/format.js'
 
@@ -191,19 +192,22 @@ export function LeadDetailPage() {
       )}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_18rem] lg:items-start">
-        <Card className="p-5">
-          <DetailList
-            items={[
-              ['Email', lead.email],
-              ['Phone', lead.phone],
-              ['Company', lead.companyName],
-              ['Source', LEAD_SOURCE[lead.source].label],
-              ['Interested in', lead.description],
-              ['Added', `${formatDateTime(lead.createdAt)} by ${lead.createdBy.user.name}`],
-              ...(converted || !isAdmin ? [['Assigned to', lead.assignedMember?.user.name]] : []),
-            ]}
-          />
-        </Card>
+        <div className="min-w-0 space-y-6">
+          <Card className="p-5">
+            <DetailList
+              items={[
+                ['Email', lead.email],
+                ['Phone', lead.phone],
+                ['Company', lead.companyName],
+                ['Source', LEAD_SOURCE[lead.source].label],
+                ['Interested in', lead.description],
+                ['Added', `${formatDateTime(lead.createdAt)} by ${lead.createdBy.user.name}`],
+                ...(converted || !isAdmin ? [['Assigned to', lead.assignedMember?.user.name]] : []),
+              ]}
+            />
+          </Card>
+          <RelatedTasks key={lead.id} organization={organization} lead={lead} isAdmin={isAdmin} canAdd={!converted} />
+        </div>
         {!converted && (
           <Card className="space-y-4 p-5">
             <StatusField organizationId={organization.id} lead={lead} />

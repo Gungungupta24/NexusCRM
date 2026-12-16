@@ -1,5 +1,5 @@
 // Dashboard figures for one organization, cached in Redis (cache-aside, see utils/cache.js).
-// Tasks and charts are added with their modules.
+// Charts are added with the analytics module.
 import { prisma } from "../../config/prisma.js";
 import { LeadStatus } from "../../generated/prisma/client.ts";
 import { getOrLoad } from "../../utils/cache.js";
@@ -8,16 +8,19 @@ import { customerScope } from "../customers/customers.service.js";
 import { dealScope } from "../deals/deals.service.js";
 import { isOpenStage } from "../deals/deals.stages.js";
 import { leadScope } from "../leads/leads.service.js";
+import { openTask, overdueTask, taskScope } from "../tasks/tasks.scope.js";
 import { DASHBOARD_SCOPE, DASHBOARD_TTL_SECONDS } from "./dashboard.cache.js";
 
 // Uses the same scope functions as the lists, so an employee's figures cover exactly the
 // records they can open.
 async function loadDashboard(tenant) {
   const isAdmin = tenant.role === "ADMIN";
-  const [customers, leadGroups, dealGroups, unassigned] = await Promise.all([
+  const [customers, leadGroups, dealGroups, openTasks, overdueTasks, unassigned] = await Promise.all([
     prisma.customer.count({ where: customerScope(tenant) }),
     prisma.lead.groupBy({ by: ["status"], where: leadScope(tenant), _count: { _all: true } }),
     prisma.deal.groupBy({ by: ["stage"], where: dealScope(tenant), _count: { _all: true }, _sum: { amount: true } }),
+    prisma.task.count({ where: { AND: [taskScope(tenant), openTask()] } }),
+    prisma.task.count({ where: { AND: [taskScope(tenant), overdueTask()] } }),
     isAdmin
       ? prisma.lead.count({ where: { ...leadScope(tenant), assignedMemberId: null, status: { in: ACTIVE_LEAD_STATUSES } } })
       : undefined,
@@ -46,6 +49,7 @@ async function loadDashboard(tenant) {
       // The agreed value of won deals, NOT money received: payments from customers aren't tracked.
       wonValue: won ? won._sum.amount.toFixed(2) : "0.00",
     },
+    tasks: { open: openTasks, overdue: overdueTasks },
     generatedAt: new Date().toISOString(),
   };
 }

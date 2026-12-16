@@ -11,7 +11,9 @@ import { healthRouter } from "../modules/health/health.routes.js";
 import { invitationsRouter, organizationInvitationsRouter } from "../modules/invitations/invitations.routes.js";
 import { leadsRouter } from "../modules/leads/leads.routes.js";
 import { membersRouter } from "../modules/members/members.routes.js";
+import { notificationsRouter } from "../modules/notifications/notifications.routes.js";
 import { organizationRouter, organizationsRouter } from "../modules/organizations/organizations.routes.js";
+import { tasksRouter } from "../modules/tasks/tasks.routes.js";
 
 export const apiRouter = Router();
 
@@ -38,4 +40,6 @@ tenantRouter.use("/invitations", organizationInvitationsRouter);
 tenantRouter.use("/customers", customersRouter);
 tenantRouter.use("/leads", leadsRouter);
 tenantRouter.use("/deals", dealsRouter);
+tenantRouter.use("/tasks", tasksRouter);
+tenantRouter.use("/notifications", notificationsRouter);
 tenantRouter.use("/", organizationRouter);

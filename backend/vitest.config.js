@@ -14,7 +14,7 @@ export default defineConfig({
     // Integration test files share one database, so run files one at a time.
     fileParallelism: false,
     // Remote database round trips (~250 ms each) make integration tests slower.
-    testTimeout: 30_000,
+    testTimeout: 60_000,
     hookTimeout: 60_000,
     env: {
       // Placeholders: enough for src/config/env.js to validate. Unit tests mock Prisma
@@ -26,6 +26,7 @@ export default defineConfig({
       JWT_SECRET: "test-only-secret-that-is-at-least-32-characters-long",
       BCRYPT_ROUNDS: "4",
       RATE_LIMIT_ENABLED: "false", // every test request comes from one IP; rateLimit.test.js enables it
+      SMTP_HOST: "", // never send real emails from tests, even if .env configures SMTP
       ...testEnvFile,
       NODE_ENV: "test",
     },

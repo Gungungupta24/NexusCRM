@@ -19,3 +19,17 @@ export function applyServerErrors(error, setError) {
   }
   return matched
 }
+
+// A half-filled date input has the value '', exactly like an empty one, so a schema can't tell
+// them apart and an optional date would be dropped silently. Only the browser knows the
+// difference (validity.badInput). This wraps a resolver and reports such fields as errors.
+export const rejectIncompleteDates = (resolver) => async (values, context, options) => {
+  const result = await resolver(values, context, options)
+  const incomplete = Object.entries(options.fields).filter(([, field]) => field.ref?.validity?.badInput)
+  if (incomplete.length === 0) return result
+  const errors = incomplete.map(([name, { ref }]) => {
+    const message = ref.type === 'date' ? 'Fill in the whole date' : 'Fill in the whole date and time'
+    return [name, { type: 'incomplete', message, ref }]
+  })
+  return { values: {}, errors: { ...result.errors, ...Object.fromEntries(errors) } }
+}

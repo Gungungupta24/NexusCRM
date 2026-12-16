@@ -5,6 +5,7 @@ import { env } from "./src/config/env.js";
 import { prisma } from "./src/config/prisma.js";
 import { redis } from "./src/config/redis.js";
 import { closeLeadAllocationQueue } from "./src/queues/leadAllocation.queue.js";
+import { closeRemindersQueue } from "./src/queues/reminders.queue.js";
 
 async function start() {
   // PostgreSQL is required: refuse to start without it.
@@ -31,7 +32,7 @@ async function start() {
 
     // Stop accepting new requests, let in-flight ones finish, then close connections.
     server.close(async () => {
-      await Promise.allSettled([prisma.$disconnect(), redis.quit(), closeLeadAllocationQueue()]);
+      await Promise.allSettled([prisma.$disconnect(), redis.quit(), closeLeadAllocationQueue(), closeRemindersQueue()]);
       console.log("[server] shutdown complete");
       process.exit(0);
     });

@@ -28,17 +28,18 @@ export async function listMembers(organizationId, { status }) {
   });
 }
 
-// Leads and deals can only be assigned to active members.
+// Leads, deals and tasks can only be assigned to active members. Returns the member.
 // The composite foreign key already blocks members of other organizations; this check gives
 // a clear error and also refuses deactivated members.
 export async function assertAssignable(tx, organizationId, memberId) {
   const member = await tx.organizationMember.findFirst({
     where: { id: memberId, organizationId, isActive: true },
-    select: { id: true },
+    select: { id: true, role: true },
   });
   if (!member) {
     throw new AppError(400, "INVALID_ASSIGNEE", "Choose an active member of this organization");
   }
+  return member;
 }
 
 /**

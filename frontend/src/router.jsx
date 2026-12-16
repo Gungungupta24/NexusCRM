@@ -10,6 +10,7 @@
 //     leads, leads/:leadId              leads (employees: assigned to them)
 //     customers, customers/:customerId  customers (employees: their own)
 //     deals, deals/:dealId              sales pipeline (employees: assigned to them)
+//     tasks                             follow-up tasks (employees: assigned to them)
 //     employees               employee management                      [ADMIN]
 import { createBrowserRouter } from 'react-router'
 import { PublicOnly, RequireAuth, RequireRole } from './components/guards.jsx'
@@ -30,6 +31,7 @@ import { LoginPage } from './pages/LoginPage.jsx'
 import { OrganizationsPage } from './pages/OrganizationsPage.jsx'
 import { PipelinePage } from './pages/PipelinePage.jsx'
 import { RegisterPage } from './pages/RegisterPage.jsx'
+import { TasksPage } from './pages/TasksPage.jsx'
 
 export const router = createBrowserRouter([
   {
@@ -71,6 +73,7 @@ export const router = createBrowserRouter([
               { path: 'customers/:customerId', element: <CustomerDetailPage /> },
               { path: 'deals', element: <PipelinePage /> },
               { path: 'deals/:dealId', element: <DealDetailPage /> },
+              { path: 'tasks', element: <TasksPage /> },
               {
                 element: <RequireRole roles={['ADMIN']} />,
                 children: [{ path: 'employees', element: <EmployeesPage /> }],

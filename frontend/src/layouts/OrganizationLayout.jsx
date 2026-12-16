@@ -2,24 +2,25 @@
 // organization name, plan badge and profile menu. It loads the organization (which also
 // proves membership: the API answers 404 for non-members) and passes it to the pages.
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, Contact, KanbanSquare, LayoutDashboard, Menu, Target, Users, X } from 'lucide-react'
+import { ArrowLeftRight, Contact, KanbanSquare, LayoutDashboard, ListTodo, Menu, Target, Users, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useParams } from 'react-router'
 import { ProfileMenu } from '../components/ProfileMenu.jsx'
 import { Alert, Badge, FullPageSpinner, Logo } from '../components/ui.jsx'
 import { useSession } from '../features/auth/session.js'
+import { NotificationPanel } from '../features/notifications/NotificationPanel.jsx'
 import { rememberOrganization, useOrganization } from '../features/organizations/organizations.js'
 import { hasProAccess, roleLabel } from '../lib/format.js'
 import { sessionQueryKey } from '../lib/queryClient.js'
 
 // Role-specific navigation: each item lists the roles that see it. Hiding a link is only
 // a convenience; the API enforces the same rule (requireRole) on every request.
-// Later modules (tasks) are added here on the day they are built.
 const NAV_ITEMS = [
   { path: '', label: 'Dashboard', icon: LayoutDashboard, roles: ['ADMIN', 'EMPLOYEE'] },
   { path: 'leads', label: 'Leads', icon: Target, roles: ['ADMIN', 'EMPLOYEE'] },
   { path: 'customers', label: 'Customers', icon: Contact, roles: ['ADMIN', 'EMPLOYEE'] },
   { path: 'deals', label: 'Pipeline', icon: KanbanSquare, roles: ['ADMIN', 'EMPLOYEE'] },
+  { path: 'tasks', label: 'Tasks', icon: ListTodo, roles: ['ADMIN', 'EMPLOYEE'] },
   { path: 'employees', label: 'Employees', icon: Users, roles: ['ADMIN'] },
 ]
 
@@ -167,7 +168,9 @@ export function OrganizationLayout() {
           <span className="truncate font-semibold text-slate-900">{organization.name}</span>
           <PlanBadge subscription={organization.subscription} />
         </div>
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          {/* key: another organization starts with a closed panel */}
+          <NotificationPanel key={organization.id} organizationId={organization.id} />
           <ProfileMenu />
         </div>
       </header>

@@ -7,7 +7,8 @@ A multi-tenant SaaS CRM and sales automation platform: organizations manage empl
 - **Frontend:** React 19, Vite 8, Tailwind CSS 4, TanStack Query, dnd-kit
 - **Backend:** Node.js 24, Express 5 (ES modules), Zod
 - **Database:** PostgreSQL (Neon) with Prisma 7
-- **Cache and queues:** Redis (ioredis; BullMQ from Day 5)
+- **Cache and queues:** Redis (ioredis, BullMQ)
+- **Email:** Nodemailer over SMTP (optional)
 - **Payments:** Razorpay, test mode (Day 8)
 - **Testing:** Vitest and Supertest
 
@@ -23,14 +24,17 @@ npm install                 # also generates the Prisma client
 npm run db:deploy           # apply migrations
 npm run db:seed             # optional: fictional demo data
 npm run dev                 # http://localhost:3000
+npm run dev:worker          # second terminal: automatic lead assignment and task reminders
 
-# Frontend (second terminal)
+# Frontend (third terminal)
 cd frontend
 npm install
 npm run dev                 # http://localhost:5173
 ```
 
 Health check: `GET http://localhost:3000/api/v1/health`
+
+Reminder emails are optional: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `EMAIL_FROM` in `backend/.env` and restart the worker. Check the settings with `npm run email:test -- you@example.com`. Without them, reminders appear only in the app.
 
 ## Demo data (development only)
 The seed creates two fictional organizations. All users share the password `Password@123`.
