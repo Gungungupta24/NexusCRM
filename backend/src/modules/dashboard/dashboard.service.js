@@ -1,10 +1,12 @@
 // Dashboard figures for one organization, cached in Redis (cache-aside, see utils/cache.js).
-// Deals, tasks and charts are added with their modules.
+// Tasks and charts are added with their modules.
 import { prisma } from "../../config/prisma.js";
 import { LeadStatus } from "../../generated/prisma/client.ts";
 import { getOrLoad } from "../../utils/cache.js";
 import { ACTIVE_LEAD_STATUSES } from "../../utils/planLimits.js";
 import { customerScope } from "../customers/customers.service.js";
+import { dealScope } from "../deals/deals.service.js";
+import { isOpenStage } from "../deals/deals.stages.js";
 import { leadScope } from "../leads/leads.service.js";
 import { DASHBOARD_SCOPE, DASHBOARD_TTL_SECONDS } from "./dashboard.cache.js";
 
@@ -12,9 +14,10 @@ import { DASHBOARD_SCOPE, DASHBOARD_TTL_SECONDS } from "./dashboard.cache.js";
 // records they can open.
 async function loadDashboard(tenant) {
   const isAdmin = tenant.role === "ADMIN";
-  const [customers, leadGroups, unassigned] = await Promise.all([
+  const [customers, leadGroups, dealGroups, unassigned] = await Promise.all([
     prisma.customer.count({ where: customerScope(tenant) }),
     prisma.lead.groupBy({ by: ["status"], where: leadScope(tenant), _count: { _all: true } }),
+    prisma.deal.groupBy({ by: ["stage"], where: dealScope(tenant), _count: { _all: true }, _sum: { amount: true } }),
     isAdmin
       ? prisma.lead.count({ where: { ...leadScope(tenant), assignedMemberId: null, status: { in: ACTIVE_LEAD_STATUSES } } })
       : undefined,
@@ -22,6 +25,9 @@ async function loadDashboard(tenant) {
 
   const byStatus = Object.fromEntries(Object.keys(LeadStatus).map((status) => [status, 0]));
   for (const group of leadGroups) byStatus[group.status] = group._count._all;
+
+  const countDeals = (matches) => dealGroups.reduce((sum, { stage, _count }) => (matches(stage) ? sum + _count._all : sum), 0);
+  const won = dealGroups.find((group) => group.stage === "WON");
 
   return {
     customers: { total: customers },
@@ -31,6 +37,14 @@ async function loadDashboard(tenant) {
       converted: byStatus.CONVERTED,
       byStatus,
       ...(isAdmin ? { unassigned } : {}),
+    },
+    deals: {
+      total: countDeals(() => true),
+      open: countDeals(isOpenStage),
+      won: countDeals((stage) => stage === "WON"),
+      lost: countDeals((stage) => stage === "LOST"),
+      // The agreed value of won deals, NOT money received: payments from customers aren't tracked.
+      wonValue: won ? won._sum.amount.toFixed(2) : "0.00",
     },
     generatedAt: new Date().toISOString(),
   };

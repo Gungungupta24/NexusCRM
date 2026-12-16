@@ -8,6 +8,7 @@ import { TRANSACTION_OPTIONS } from "../../utils/transaction.js";
 import { enqueueLeadAllocation } from "../../queues/leadAllocation.queue.js";
 import { customerSelect } from "../customers/customers.service.js";
 import { invalidateDashboard } from "../dashboard/dashboard.cache.js";
+import { assertAssignable } from "../members/members.service.js";
 import { getAllocationAccess } from "./allocation.service.js";
 
 const leadSelect = {
@@ -61,18 +62,6 @@ async function lockLead(tx, tenant, leadId) {
 function assertNotConverted(lead) {
   if (lead.status === "CONVERTED" || lead.convertedCustomer) {
     throw new AppError(409, "LEAD_ALREADY_CONVERTED", "This lead has already been converted to a customer");
-  }
-}
-
-// The composite foreign key already blocks members of other organizations; this check gives
-// a clear error and also refuses deactivated members.
-async function assertAssignable(tx, organizationId, memberId) {
-  const member = await tx.organizationMember.findFirst({
-    where: { id: memberId, organizationId, isActive: true },
-    select: { id: true },
-  });
-  if (!member) {
-    throw new AppError(400, "INVALID_ASSIGNEE", "Choose an active member of this organization");
   }
 }
 

@@ -1,6 +1,6 @@
 // Organization home. Employees see figures for their own records (decided by the API).
-// Deals, tasks and charts are added with their modules.
-import { ArrowRight, Contact, CreditCard, Target, UserCheck, UserX, Users } from 'lucide-react'
+// Tasks and charts are added with their modules.
+import { ArrowRight, Contact, CreditCard, KanbanSquare, Target, Trophy, UserCheck, UserX, Users } from 'lucide-react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { Alert, Button, Card } from '../components/ui.jsx'
@@ -8,6 +8,7 @@ import { useDashboard } from '../features/dashboard/dashboard.js'
 import { useSession } from '../features/auth/session.js'
 import { useCurrentOrganization, useUpdateOrganization } from '../features/organizations/organizations.js'
 import { formatDate, hasProAccess } from '../lib/format.js'
+import { formatMoney } from '../lib/money.js'
 
 function StatCard({ icon: Icon, label, value, detail }) {
   return (
@@ -84,6 +85,18 @@ export function DashboardPage() {
         />
         <StatCard icon={UserCheck} label="Converted leads" value={figure(stats?.leads.converted)} />
         <StatCard icon={Contact} label={isAdmin ? 'Customers' : 'Your customers'} value={figure(stats?.customers.total)} />
+        <StatCard
+          icon={KanbanSquare}
+          label={isAdmin ? 'Open deals' : 'Your open deals'}
+          value={figure(stats?.deals.open)}
+          detail={stats && `${stats.deals.total} in total`}
+        />
+        <StatCard
+          icon={Trophy}
+          label="Won Deal Value"
+          value={figure(stats && formatMoney(stats.deals.wonValue))}
+          detail={stats && `${stats.deals.won} won, ${stats.deals.lost} lost`}
+        />
         {isAdmin && (
           <StatCard icon={UserX} label="Unassigned leads" value={figure(stats?.leads.unassigned)} detail="Active leads nobody works on" />
         )}

@@ -28,6 +28,19 @@ export async function listMembers(organizationId, { status }) {
   });
 }
 
+// Leads and deals can only be assigned to active members.
+// The composite foreign key already blocks members of other organizations; this check gives
+// a clear error and also refuses deactivated members.
+export async function assertAssignable(tx, organizationId, memberId) {
+  const member = await tx.organizationMember.findFirst({
+    where: { id: memberId, organizationId, isActive: true },
+    select: { id: true },
+  });
+  if (!member) {
+    throw new AppError(400, "INVALID_ASSIGNEE", "Choose an active member of this organization");
+  }
+}
+
 /**
  * Activates or deactivates a member. Deactivation is the "soft delete" for people:
  * the row (and everything that references it) stays, but requireTenant rejects them

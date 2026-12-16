@@ -5,6 +5,14 @@ const dateTimeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium',
 export const formatDate = (iso) => (iso ? dateFormat.format(new Date(iso)) : '')
 export const formatDateTime = (iso) => (iso ? dateTimeFormat.format(new Date(iso)) : '')
 
+// For calendar days ("2026-12-31"). new Date() reads them as midnight UTC, so they must be
+// shown in UTC as well: in local time they could become the day before.
+const dayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' })
+export const formatDay = (day) => (day ? dayFormat.format(new Date(day)) : '')
+
+// Today in the user's own time zone, as "YYYY-MM-DD" (the Swedish locale uses that format).
+export const today = () => new Date().toLocaleDateString('sv-SE')
+
 export function initials(name = '') {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts.at(-1)[0] : '')).toUpperCase() || '?'

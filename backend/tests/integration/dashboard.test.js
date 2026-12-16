@@ -90,6 +90,29 @@ describe("dashboard", () => {
   });
 });
 
+describe("deal figures", () => {
+  it("follow every deal change, per role", async () => {
+    const customer = await prisma.customer.create({ data: { organizationId: org.id, createdByMemberId: adminMemberId, name: "C" } });
+    expect((await dashboard(admin.agent)).deals).toEqual({ total: 0, open: 0, won: 0, lost: 0, wonValue: "0.00" });
+    const created = await send(admin.agent, "post", `${base()}/deals`, { title: "D", customerId: customer.id, amount: "100.10" });
+    const dealUrl = `${base()}/deals/${created.body.data.deal.id}`;
+
+    const steps = [
+      ["create", async () => created, { total: 1, open: 1, won: 0, wonValue: "0.00" }, 0],
+      ["win", () => send(admin.agent, "patch", `${dealUrl}/stage`, { stage: "WON" }), { total: 1, open: 0, won: 1, wonValue: "100.10" }, 0],
+      ["edit and assign", () => send(admin.agent, "patch", dealUrl, { amount: "200", assignedMemberId: member.id }), { won: 1, wonValue: "200.00" }, 1],
+      ["lose", () => send(admin.agent, "patch", `${dealUrl}/stage`, { stage: "LOST" }), { won: 0, lost: 1, wonValue: "0.00" }, 1],
+      ["delete", () => send(admin.agent, "delete", dealUrl), { total: 0, lost: 0 }, 0],
+    ];
+    for (const [name, change, deals, employeeTotal] of steps) {
+      expect((await change()).status, name).toBeLessThan(300);
+      expect(await dashboard(admin.agent), name).toMatchObject({ cache: "MISS", deals });
+      // The assigned deal also gives the employee access to its customer.
+      expect(await dashboard(employee.agent), name).toMatchObject({ deals: { total: employeeTotal }, customers: { total: employeeTotal } });
+    }
+  }, 120_000);
+});
+
 describe("cache helper", () => {
   const read = (load) => getOrLoad({ organizationId: org.id, scope: "demo", variant: "x", ttlSeconds: 30, load });
 

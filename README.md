@@ -4,7 +4,7 @@ A multi-tenant SaaS CRM and sales automation platform: organizations manage empl
 
 
 ## Tech stack
-- **Frontend:** React 19, Vite 8, Tailwind CSS 4
+- **Frontend:** React 19, Vite 8, Tailwind CSS 4, TanStack Query, dnd-kit
 - **Backend:** Node.js 24, Express 5 (ES modules), Zod
 - **Database:** PostgreSQL (Neon) with Prisma 7
 - **Cache and queues:** Redis (ioredis; BullMQ from Day 5)

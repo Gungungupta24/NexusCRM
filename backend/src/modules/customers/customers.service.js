@@ -5,6 +5,7 @@ import { paginationMeta, pickChanges, searchWhere, toSkipTake } from "../../util
 import { assertWithinPlanLimit } from "../../utils/planLimits.js";
 import { TRANSACTION_OPTIONS } from "../../utils/transaction.js";
 import { invalidateDashboard } from "../dashboard/dashboard.cache.js";
+import { OPEN_DEAL_STAGES } from "../deals/deals.stages.js";
 
 export const customerSelect = {
   id: true,
@@ -53,6 +54,17 @@ async function findCustomer(db, tenant, customerId, select = customerSelect) {
   const customer = await db.customer.findFirst({ where: { id: customerId, ...customerScope(tenant) }, select });
   if (!customer) throw customerNotFound();
   return customer;
+}
+
+/**
+ * Locks a customer row until the transaction ends. Archiving a customer and opening a deal for
+ * them both take this lock first, so an archived customer can never end up with an open deal.
+ */
+export async function lockCustomer(tx, organizationId, customerId) {
+  await tx.$queryRaw`
+    SELECT "id" FROM "Customer"
+    WHERE "organizationId" = ${organizationId}::uuid AND "id" = ${customerId}::uuid
+    FOR UPDATE`;
 }
 
 export async function listCustomers(tenant, { search, status, ...pagination }) {
@@ -123,9 +135,15 @@ export function updateCustomer(tenant, userId, customerId, input) {
 }
 
 // "Delete" = archive. Notes, deals and the originating lead still reference the row.
+// Open deals must be won, lost or deleted first; closed deals stay in the pipeline as history.
 export async function archiveCustomer(tenant, userId, customerId) {
   const { organizationId } = tenant;
   const result = await prisma.$transaction(async (tx) => {
+    await lockCustomer(tx, organizationId, customerId);
+    const openDeals = await tx.deal.count({ where: { organizationId, customerId, stage: { in: OPEN_DEAL_STAGES } } });
+    if (openDeals > 0) {
+      throw new AppError(409, "CUSTOMER_HAS_OPEN_DEALS", "This customer has open deals. Mark them as won or lost first", { openDeals });
+    }
     const archivedAt = new Date();
     // One conditional UPDATE: of two simultaneous requests only one matches a row.
     const { count } = await tx.customer.updateMany({

@@ -9,6 +9,7 @@
 //     index                   dashboard
 //     leads, leads/:leadId              leads (employees: assigned to them)
 //     customers, customers/:customerId  customers (employees: their own)
+//     deals, deals/:dealId              sales pipeline (employees: assigned to them)
 //     employees               employee management                      [ADMIN]
 import { createBrowserRouter } from 'react-router'
 import { PublicOnly, RequireAuth, RequireRole } from './components/guards.jsx'
@@ -18,6 +19,7 @@ import { CreateOrganizationPage } from './pages/CreateOrganizationPage.jsx'
 import { CustomerDetailPage } from './pages/CustomerDetailPage.jsx'
 import { CustomersPage } from './pages/CustomersPage.jsx'
 import { DashboardPage } from './pages/DashboardPage.jsx'
+import { DealDetailPage } from './pages/DealDetailPage.jsx'
 import { EmployeesPage } from './pages/EmployeesPage.jsx'
 import { NotFoundPage, RouteErrorPage } from './pages/ErrorPages.jsx'
 import { InvitePage } from './pages/InvitePage.jsx'
@@ -26,6 +28,7 @@ import { LeadDetailPage } from './pages/LeadDetailPage.jsx'
 import { LeadsPage } from './pages/LeadsPage.jsx'
 import { LoginPage } from './pages/LoginPage.jsx'
 import { OrganizationsPage } from './pages/OrganizationsPage.jsx'
+import { PipelinePage } from './pages/PipelinePage.jsx'
 import { RegisterPage } from './pages/RegisterPage.jsx'
 
 export const router = createBrowserRouter([
@@ -66,6 +69,8 @@ export const router = createBrowserRouter([
               { path: 'leads/:leadId', element: <LeadDetailPage /> },
               { path: 'customers', element: <CustomersPage /> },
               { path: 'customers/:customerId', element: <CustomerDetailPage /> },
+              { path: 'deals', element: <PipelinePage /> },
+              { path: 'deals/:dealId', element: <DealDetailPage /> },
               {
                 element: <RequireRole roles={['ADMIN']} />,
                 children: [{ path: 'employees', element: <EmployeesPage /> }],
