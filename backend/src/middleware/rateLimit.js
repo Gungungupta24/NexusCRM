@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { isIPv6 } from "node:net";
 import { env } from "../config/env.js";
 import { redis } from "../config/redis.js";
+import { requestIp } from "./proxyGate.js";
 import { AppError } from "../utils/AppError.js";
 import { SESSION_COOKIE, verifySessionToken } from "../utils/session.js";
 
@@ -90,21 +91,26 @@ export function rateLimit(name, getRules) {
 // Logged-in users are counted per user, so colleagues behind one office IP don't share a limit.
 export const apiRateLimit = rateLimit("api", (req) => {
   const userId = verifySessionToken(req.cookies?.[SESSION_COOKIE]);
-  return [{ id: userId ? `user:${userId}` : `ip:${clientIp(req.ip)}`, limit: 300, windowSeconds: MINUTE }];
+  return [{ id: userId ? `user:${userId}` : `ip:${clientIp(requestIp(req))}`, limit: 300, windowSeconds: MINUTE }];
 });
 
 // Runs after validate(), so the email is already normalised. The strict limit is per
 // IP + email, not per email alone: otherwise anybody could lock a victim out of their account.
+// The looser per-email limit doesn't depend on the IP at all: behind several proxies (Vercel,
+// Cloudflare, Render) the IP an app sees can change with every request, or be forged, and
+// password guessing must stay bounded even then. Worst case it locks an account for an hour.
 export const loginRateLimit = rateLimit("login", (req) => {
-  const ip = clientIp(req.ip);
+  const ip = clientIp(requestIp(req));
+  const email = hash(req.validated.body.email);
   return [
     { id: `ip:${ip}`, limit: 50, windowSeconds: 15 * MINUTE },
-    { id: `ip:${ip}:email:${hash(req.validated.body.email)}`, limit: 10, windowSeconds: 15 * MINUTE },
+    { id: `ip:${ip}:email:${email}`, limit: 10, windowSeconds: 15 * MINUTE },
+    { id: `email:${email}`, limit: 50, windowSeconds: 60 * MINUTE },
   ];
 });
 
 export const registerRateLimit = rateLimit("register", (req) => [
-  { id: `ip:${clientIp(req.ip)}`, limit: 20, windowSeconds: 60 * MINUTE },
+  { id: `ip:${clientIp(requestIp(req))}`, limit: 20, windowSeconds: 60 * MINUTE },
 ]);
 
 // Each order is a call to Razorpay. Runs after requireTenant.
@@ -113,5 +119,5 @@ export const paymentOrderRateLimit = rateLimit("payment-order", (req) => [
 ]);
 
 export const invitationRateLimit = rateLimit("invitation", (req) => [
-  { id: `ip:${clientIp(req.ip)}`, limit: 60, windowSeconds: 15 * MINUTE },
+  { id: `ip:${clientIp(requestIp(req))}`, limit: 60, windowSeconds: 15 * MINUTE },
 ]);

@@ -46,6 +46,23 @@ describe("rate limiting", () => {
     expect((await testKeys()).join()).not.toContain("victim"); // no emails in key names
   });
 
+  it("limits password guesses per account even when every attempt comes from another IP", async () => {
+    // As behind Cloudflare: each request arrives with a different address.
+    const proxied = createApp();
+    proxied.set("trust proxy", 1);
+    const from = (n, email) =>
+      request(proxied)
+        .post("/api/v1/auth/login")
+        .set({ Origin: FRONTEND_ORIGIN, "X-Forwarded-For": `198.51.100.${n}` })
+        .send({ email, password: "wrong-password" });
+
+    for (let n = 1; n <= 50; n += 1) expect((await from(n, "target@example.test")).status).toBe(401);
+    const blocked = await from(51, "target@example.test");
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(15 * 60); // the hour-long window
+    expect((await from(52, "other@example.test")).status).toBe(401);
+  }, 120_000);
+
   it("starts a new window when the old one expires", async () => {
     for (let i = 0; i < 10; i += 1) await login("again@example.test");
     expect((await login("again@example.test")).status).toBe(429);

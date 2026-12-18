@@ -8,6 +8,7 @@ import { env } from "./config/env.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { notFound } from "./middleware/notFound.js";
 import { originCheck } from "./middleware/originCheck.js";
+import { createProxyGate } from "./middleware/proxyGate.js";
 import { razorpayWebhookRouter } from "./modules/billing/webhook.routes.js";
 import { apiRouter } from "./routes/index.js";
 
@@ -35,6 +36,9 @@ export function createApp() {
   // parsing would lose them. It also needs no cookie and no origin check, because the
   // signature proves who is calling.
   app.use("/api/v1/webhooks/razorpay", razorpayWebhookRouter);
+
+  // Production: only requests that came through the Vercel frontend (see proxyGate.js).
+  app.use(createProxyGate(env.PROXY_SECRET));
 
   app.use(express.json({ limit: "100kb" }));
 

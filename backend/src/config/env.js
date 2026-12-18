@@ -25,6 +25,10 @@ const envSchema = z.object({
   // for hosting plans without a free background worker. Running both is safe (each job is taken
   // once), only wasteful.
   RUN_WORKER_IN_API: z.stringbool().default(false),
+  // Production: the same random value as PROXY_SECRET in the Vercel project. The API then answers
+  // only requests that came through the frontend, and rate limits see the visitor's real IP
+  // (middleware/proxyGate.js). Unset in development and tests.
+  PROXY_SECRET: optional(z.string().min(32, "must be at least 32 characters")),
   // How many reverse proxies (hosting platform, CDN) sit in front of the API. With 0, the
   // X-Forwarded-For header is ignored, so clients can't fake their IP to dodge rate limits.
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
@@ -97,6 +101,9 @@ if (parsed.data.NODE_ENV === "production") {
   if (problems.length > 0) {
     console.error(`Invalid environment configuration:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
     process.exit(1);
+  }
+  if (!parsed.data.PROXY_SECRET) {
+    console.warn("[env] PROXY_SECRET is not set: the API also answers direct requests, and per-IP rate limits see proxy addresses");
   }
   // Neon's pooled host ends its first label with "-pooler"; other Postgres hosts may differ.
   if (!/^[^.]+-pooler\./.test(new URL(parsed.data.DATABASE_URL).hostname)) {
