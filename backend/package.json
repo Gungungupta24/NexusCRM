@@ -16,6 +16,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:status": "prisma migrate status",
     "db:seed": "prisma db seed",
+    "db:seed:production": "node --env-file=.env.production prisma/seed.js --production",
     "db:studio": "prisma studio",
     "email:test": "node scripts/send-test-email.js",
     "test:db:migrate": "node --env-file=.env.test node_modules/prisma/build/index.js migrate deploy",

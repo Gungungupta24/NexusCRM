@@ -1,0 +1,90 @@
+# Render Blueprint: the API and the background worker, built from backend/.
+# Create it in the Render dashboard: New > Blueprint > this repository.
+# Values marked "sync: false" are secrets: Render asks for them when the Blueprint is created;
+# they are never stored in this file. Check current plans and prices on render.com before creating.
+
+envVarGroups:
+  - name: nexuscrm-shared
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: BCRYPT_ROUNDS
+        value: "12"
+      - key: SESSION_TTL_HOURS
+        value: "24"
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      # Browser -> Vercel (rewrite) -> Render's proxy -> app. Verified after the first deploy.
+      - key: TRUST_PROXY_HOPS
+        value: "2"
+      # Every Redis key (cache, rate limits, queues) starts with this. It keeps production apart
+      # from development if both use the same Redis database.
+      - key: REDIS_KEY_PREFIX
+        value: "prod:"
+      # Random value made by Render; only the API signs session tokens with it.
+      - key: JWT_SECRET
+        generateValue: true
+
+services:
+  - type: web
+    name: nexuscrm-api
+    runtime: node
+    region: ohio # same AWS region as the Neon database (us-east-2)
+    plan: free # free web services sleep when idle (slow first request); "starter" doesn't
+    rootDir: backend
+    # Migrations run here, once per deploy, and only in this service (never in the worker).
+    # --include=dev: NODE_ENV=production would skip devDependencies, and the prisma CLI is one.
+    buildCommand: npm ci --include=dev && npx prisma generate && npx prisma migrate deploy
+    startCommand: npm start
+    healthCheckPath: /api/v1/health
+    envVars:
+      - fromGroup: nexuscrm-shared
+      - key: DATABASE_URL # Neon production, pooled (-pooler) host
+        sync: false
+      - key: DIRECT_URL # Neon production, direct host (migrations)
+        sync: false
+      - key: REDIS_URL # see docs/DEPLOYMENT.md, step 2
+        sync: false
+      - key: CORS_ORIGINS # https://<your-app>.vercel.app
+        sync: false
+      - key: APP_URL # https://<your-app>.vercel.app
+        sync: false
+      - key: RAZORPAY_KEY_ID # rzp_test_... (test mode only)
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET # chosen when creating the webhook in Razorpay
+        sync: false
+
+  - type: worker
+    name: nexuscrm-worker
+    runtime: node
+    region: ohio
+    plan: starter # background workers have no free plan
+    rootDir: backend
+    buildCommand: npm ci --include=dev && npx prisma generate
+    startCommand: npm run worker
+    envVars:
+      - fromGroup: nexuscrm-shared
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: APP_URL # links in reminder emails
+        sync: false
+      - key: SMTP_HOST # optional: leave empty for in-app reminders only
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: EMAIL_FROM
+        sync: false

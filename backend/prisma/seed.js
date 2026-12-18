@@ -4,7 +4,8 @@
 // Run with:  npm run db:seed
 //
 // Safe to re-run: if the seed organizations already exist it does nothing.
-// Refuses to run when NODE_ENV=production.
+// Refuses to run when NODE_ENV=production, unless started with --production on purpose:
+//   npm run db:seed:production   (reads backend/.env.production; adds the demo data once)
 //
 // Organizations:
 //   Brightwave Digital (FREE) - a marketing agency, at the Free seat limit (3 members).
@@ -16,8 +17,8 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcrypt";
 import { PrismaClient } from "../src/generated/prisma/client.ts";
 
-if (process.env.NODE_ENV === "production") {
-  console.error("Refusing to seed: NODE_ENV is 'production'.");
+if (process.env.NODE_ENV === "production" && !process.argv.includes("--production")) {
+  console.error("Refusing to seed: NODE_ENV is 'production'. Use npm run db:seed:production to add the demo data on purpose.");
   process.exit(1);
 }
 

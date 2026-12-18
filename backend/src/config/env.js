@@ -78,9 +78,26 @@ if (!parsed.success) {
   process.exit(1);
 }
 
-if (parsed.data.NODE_ENV === "production" && parsed.data.BCRYPT_ROUNDS < 10) {
-  console.error("Invalid environment configuration:\n  - BCRYPT_ROUNDS: must be at least 10 in production");
-  process.exit(1);
+// Production must not run on development defaults: a forgotten CORS_ORIGINS would refuse every
+// request from the real site, a forgotten APP_URL would put localhost links into emails.
+if (parsed.data.NODE_ENV === "production") {
+  const isLocal = (url) => /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(url);
+  const problems = [];
+  if (parsed.data.BCRYPT_ROUNDS < 10) problems.push("BCRYPT_ROUNDS: must be at least 10 in production");
+  if (!process.env.APP_URL || isLocal(parsed.data.APP_URL) || !parsed.data.APP_URL.startsWith("https://")) {
+    problems.push("APP_URL: set the public https URL of the frontend");
+  }
+  if (!process.env.CORS_ORIGINS || parsed.data.CORS_ORIGINS.some((origin) => isLocal(origin) || !origin.startsWith("https://"))) {
+    problems.push("CORS_ORIGINS: set the public https origin(s) of the frontend, no localhost");
+  }
+  if (problems.length > 0) {
+    console.error(`Invalid environment configuration:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
+    process.exit(1);
+  }
+  // Neon's pooled host ends its first label with "-pooler"; other Postgres hosts may differ.
+  if (!/^[^.]+-pooler\./.test(new URL(parsed.data.DATABASE_URL).hostname)) {
+    console.warn("[env] DATABASE_URL is not a Neon -pooler host: fine for other providers, but on Neon use the pooled URL");
+  }
 }
 
 export const env = Object.freeze({
