@@ -35,9 +35,11 @@ services:
         value: "24"
       - key: RATE_LIMIT_ENABLED
         value: "true"
-      # Browser -> Vercel (rewrite) -> Render's proxy -> app. Verified after the first deploy.
+      # X-Forwarded-For arrives as [what the visitor sent..., visitor (Vercel), Vercel egress,
+      # Cloudflare, Render edge]: the visitor is the 4th entry from the right. Safe only together
+      # with PROXY_SECRET (every request then takes this path). Checked live with a forged header.
       - key: TRUST_PROXY_HOPS
-        value: "2"
+        value: "4"
       # Every Redis key (cache, rate limits, queues) starts with this: production shares the
       # development Redis database and stays apart from it.
       - key: REDIS_KEY_PREFIX

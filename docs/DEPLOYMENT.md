@@ -155,16 +155,17 @@ background checks against the database around the clock.
 
 ## Things to know
 
-- **Only through the website (`PROXY_SECRET`):** Vercel adds a secret header to every `/api`
-  request (`frontend/vercel.json`, value from the Vercel environment variable `PROXY_SECRET`).
-  With the same value set on Render, the API refuses requests without it (403
-  `DIRECT_ACCESS_FORBIDDEN`), except `/health` and the Razorpay webhook. Behind that gate the
-  first `X-Forwarded-For` entry is the visitor (Vercel replaces one sent by the visitor), so all
-  per-IP rate limits see real IPs. Login is also limited per email (50 per hour).
-  Order when setting or changing it: Vercel first, then Render, then redeploy both. If only
-  Render has it, every page shows errors until Vercel has the same value.
-  Without `PROXY_SECRET` the API sees changing Cloudflare addresses (checked 2026-12-18); don't
-  "fix" that by raising `TRUST_PROXY_HOPS`, which would make IPs forgeable.
+- **Only through the website (`PROXY_SECRET`) and the visitor's IP (`TRUST_PROXY_HOPS=4`):**
+  Vercel adds a secret header to every `/api` request (`frontend/vercel.json`, value from the
+  Vercel environment variable `PROXY_SECRET`). With the same value on Render, the API refuses
+  requests without it (403 `DIRECT_ACCESS_FORBIDDEN`), except `/health` and the Razorpay webhook.
+  Vercel, Cloudflare and Render each *append* to `X-Forwarded-For` (a visitor's forged entries stay
+  in front), so the visitor is the 4th entry from the right: `TRUST_PROXY_HOPS=4`. That count is
+  safe only because the gate forces every request onto the same path. If the hosting chain
+  changes, re-check it (send a forged `X-Forwarded-For` through the website; the rate-limit key
+  must still show the real IP). Login is also limited per email (50 per hour).
+  Order when setting or changing `PROXY_SECRET`: Vercel first, then Render, then redeploy both.
+  If only Render has it, every page shows errors until Vercel has the same value.
 - **Migrations** run only in the API build. Never run `migrate dev` or `migrate reset` against
   production.
 - **Rollback:** Render and Vercel can both redeploy an earlier build from their dashboards. A

@@ -33,18 +33,19 @@ describe("proxy gate", () => {
     expect((await request(gated).get("/api/v1/health/live")).status).toBe(200);
   });
 
-  it("behind the gate, counts the first X-Forwarded-For entry (the visitor, as Vercel sets it)", async () => {
-    const res = await request(gated)
-      .get("/api/v1/whoami")
-      .set(PROXY_SECRET_HEADER, SECRET)
-      .set("X-Forwarded-For", "203.0.113.7, 76.76.21.1, 104.23.1.1");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ ip: "203.0.113.7", secretSeen: null }); // the secret goes no further
-  });
+  it("behind the gate, counts the visitor at a fixed position from the right, so forged entries don't count", async () => {
+    // As live: whatever the visitor sends stays in front; Vercel, Cloudflare and Render append.
+    const proxied = express();
+    proxied.set("trust proxy", 4);
+    proxied.use(createProxyGate(SECRET));
+    proxied.get("/api/v1/whoami", (req, res) => res.json({ ip: requestIp(req), secretSeen: req.get(PROXY_SECRET_HEADER) ?? null }));
+    const chain = (forged) => [...forged, "203.0.113.7", "76.76.21.1", "104.23.1.1", "10.0.0.5"].join(", ");
 
-  it("falls back to req.ip when the first entry is not an IP address", async () => {
-    const res = await request(gated).get("/api/v1/whoami").set(PROXY_SECRET_HEADER, SECRET).set("X-Forwarded-For", "garbage, 76.76.21.1, 104.23.1.1");
-    expect(res.body.ip).toBe("76.76.21.1"); // what Express's trust proxy picks
+    for (const forged of [[], ["9.9.9.1"], ["9.9.9.1", "9.9.9.2", "9.9.9.3"]]) {
+      const res = await request(proxied).get("/api/v1/whoami").set(PROXY_SECRET_HEADER, SECRET).set("X-Forwarded-For", chain(forged));
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ ip: "203.0.113.7", secretSeen: null }); // the secret goes no further
+    }
   });
 
   it("does nothing without a secret (development and tests): req.ip decides", async () => {
