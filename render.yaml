@@ -35,10 +35,9 @@ services:
         value: "24"
       - key: RATE_LIMIT_ENABLED
         value: "true"
-      # X-Forwarded-For arrives as [what the visitor sent..., visitor (added by Vercel), two
-      # entries added by the proxies behind it]: the visitor is the 3rd entry from the right.
-      # Measured live 2026-12-18 with forged entries (4 counted the last forged one). Safe only
-      # together with PROXY_SECRET, which forces every request onto this path.
+      # Only a fallback: with PROXY_SECRET the visitor's IP comes from the Forwarded header that
+      # Vercel writes (middleware/proxyGate.js). X-Forwarded-For can be forged through Vercel,
+      # so no hop count yields the visitor reliably (measured live 2026-12-18).
       - key: TRUST_PROXY_HOPS
         value: "3"
       # Every Redis key (cache, rate limits, queues) starts with this: production shares the

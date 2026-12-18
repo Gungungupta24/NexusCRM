@@ -3,7 +3,7 @@ import express from "express";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { errorHandler } from "../src/middleware/errorHandler.js";
-import { createProxyGate, PROXY_SECRET_HEADER, requestIp } from "../src/middleware/proxyGate.js";
+import { createProxyGate, forwardedFor, PROXY_SECRET_HEADER, requestIp } from "../src/middleware/proxyGate.js";
 
 const SECRET = "s".repeat(40);
 
@@ -33,20 +33,38 @@ describe("proxy gate", () => {
     expect((await request(gated).get("/api/v1/health/live")).status).toBe(200);
   });
 
-  it("behind the gate, counts the visitor at a fixed position from the right, so forged entries don't count", async () => {
-    // As measured live: whatever the visitor sends stays in front; Vercel adds the visitor, and the
-    // proxies behind it add two more entries (TRUST_PROXY_HOPS=3).
-    const proxied = express();
-    proxied.set("trust proxy", 3);
-    proxied.use(createProxyGate(SECRET));
-    proxied.get("/api/v1/whoami", (req, res) => res.json({ ip: requestIp(req), secretSeen: req.get(PROXY_SECRET_HEADER) ?? null }));
-    const chain = (forged) => [...forged, "203.0.113.7", "76.76.21.1", "104.23.1.1"].join(", ");
+  it("behind the gate, counts the visitor from Forwarded; forged X-Forwarded-For and X-Vercel-Forwarded-For don't count", async () => {
+    // As measured live: Vercel always writes Forwarded itself, but passes a forged X-Forwarded-For
+    // or X-Vercel-Forwarded-For on unchanged.
+    const res = await request(gated)
+      .get("/api/v1/whoami")
+      .set(PROXY_SECRET_HEADER, SECRET)
+      .set("X-Forwarded-For", "9.9.9.1, 13.234.1.1, 172.70.1.1")
+      .set("X-Vercel-Forwarded-For", "9.9.9.3")
+      .set("Forwarded", "for=203.0.113.7;host=nexuscrm-api.onrender.com;proto=https");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ip: "203.0.113.7", secretSeen: null }); // the secret goes no further
+  });
 
-    for (const forged of [[], ["9.9.9.1"], ["9.9.9.1", "9.9.9.2", "9.9.9.3"]]) {
-      const res = await request(proxied).get("/api/v1/whoami").set(PROXY_SECRET_HEADER, SECRET).set("X-Forwarded-For", chain(forged));
-      expect(res.status).toBe(200);
-      expect(res.body).toEqual({ ip: "203.0.113.7", secretSeen: null }); // the secret goes no further
+  it("ignores Forwarded on direct requests: they are refused before it is read", async () => {
+    const res = await request(gated).get("/api/v1/whoami").set("Forwarded", "for=203.0.113.7");
+    expect(res.status).toBe(403);
+  });
+
+  it("reads the for= address of the last Forwarded element, in the formats RFC 7239 allows", () => {
+    expect(forwardedFor("for=203.0.113.7;host=x;proto=https")).toBe("203.0.113.7");
+    expect(forwardedFor('For="203.0.113.7:4711"')).toBe("203.0.113.7");
+    expect(forwardedFor('for="[2001:db8::1]:443"')).toBe("2001:db8::1");
+    expect(forwardedFor("for=9.9.9.9, for=203.0.113.7")).toBe("203.0.113.7");
+    expect(forwardedFor("proto=https;for=203.0.113.7")).toBe("203.0.113.7");
+    for (const bad of [undefined, "", "for=unknown", "for=_hidden", "host=x;proto=https", "for=999.1.1.1"]) {
+      expect(forwardedFor(bad)).toBeNull();
     }
+  });
+
+  it("falls back to req.ip when Forwarded is missing or not an address", async () => {
+    const res = await request(gated).get("/api/v1/whoami").set(PROXY_SECRET_HEADER, SECRET).set("Forwarded", "for=unknown").set("X-Forwarded-For", "203.0.113.9, 10.0.0.1");
+    expect(res.body.ip).toBe("203.0.113.9"); // trust proxy 2 in this test app
   });
 
   it("does nothing without a secret (development and tests): req.ip decides", async () => {

@@ -29,9 +29,6 @@ const envSchema = z.object({
   // only requests that came through the frontend, and rate limits see the visitor's real IP
   // (middleware/proxyGate.js). Unset in development and tests.
   PROXY_SECRET: optional(z.string().min(32, "must be at least 32 characters")),
-  // TEMPORARY diagnostic: GET /api/v1/debug/forwarding shows the caller which forwarding headers
-  // reached the API (behind the proxy gate). Turn on only to measure, then off again.
-  DEBUG_FORWARDING: z.stringbool().default(false),
   // How many reverse proxies (hosting platform, CDN) sit in front of the API. With 0, the
   // X-Forwarded-For header is ignored, so clients can't fake their IP to dodge rate limits.
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),

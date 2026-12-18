@@ -155,15 +155,15 @@ background checks against the database around the clock.
 
 ## Things to know
 
-- **Only through the website (`PROXY_SECRET`) and the visitor's IP (`TRUST_PROXY_HOPS=3`):**
-  Vercel adds a secret header to every `/api` request (`frontend/vercel.json`, value from the
-  Vercel environment variable `PROXY_SECRET`). With the same value on Render, the API refuses
-  requests without it (403 `DIRECT_ACCESS_FORBIDDEN`), except `/health` and the Razorpay webhook.
-  The proxies *append* to `X-Forwarded-For` (a visitor's forged entries stay in front); measured
-  live, the visitor is the 3rd entry from the right: `TRUST_PROXY_HOPS=3`. That count is
-  safe only because the gate forces every request onto the same path. If the hosting chain
-  changes, re-check it (send a forged `X-Forwarded-For` through the website; the rate-limit key
-  must still show the real IP). Login is also limited per email (50 per hour).
+- **Only through the website, and the visitor's IP (`PROXY_SECRET`):** Vercel adds a secret
+  header to every `/api` request (`frontend/vercel.json`, value from the Vercel environment
+  variable `PROXY_SECRET`). With the same value on Render, the API refuses requests without it
+  (403 `DIRECT_ACCESS_FORBIDDEN`), except `/health` and the Razorpay webhook.
+  Behind that gate the visitor's IP is read from the `Forwarded` header, which Vercel always
+  writes itself. Measured live: a forged `X-Forwarded-For` or `X-Vercel-Forwarded-For` sent
+  through the website arrives unchanged (so neither is used), a forged `Forwarded` never does.
+  `TRUST_PROXY_HOPS` is only a fallback. If the hosting chain changes, measure again.
+  Login is also limited per email (50 per hour).
   Order when setting or changing `PROXY_SECRET`: Vercel first, then Render, then redeploy both.
   If only Render has it, every page shows errors until Vercel has the same value.
 - **Migrations** run only in the API build. Never run `migrate dev` or `migrate reset` against

@@ -40,16 +40,6 @@ export function createApp() {
   // Production: only requests that came through the Vercel frontend (see proxyGate.js).
   app.use(createProxyGate(env.PROXY_SECRET));
 
-  // TEMPORARY (DEBUG_FORWARDING): which forwarding headers arrive here, to choose the one that
-  // carries the visitor's real IP. Shows the caller only their own request's headers.
-  if (env.DEBUG_FORWARDING) {
-    const FORWARDING_HEADERS = ["x-forwarded-for", "x-real-ip", "x-vercel-forwarded-for", "x-vercel-ip-country", "cf-connecting-ip", "true-client-ip", "forwarded"];
-    app.get("/api/v1/debug/forwarding", (req, res) => {
-      const headers = Object.fromEntries(FORWARDING_HEADERS.map((name) => [name, req.get(name) ?? null]));
-      res.json({ success: true, data: { reqIp: req.ip, headers } });
-    });
-  }
-
   app.use(express.json({ limit: "100kb" }));
 
   // Reads the HttpOnly session cookie into req.cookies.
