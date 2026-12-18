@@ -6,6 +6,7 @@ import { ArrowLeftRight, Contact, CreditCard, KanbanSquare, LayoutDashboard, Lis
 import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useParams } from 'react-router'
 import { ProfileMenu } from '../components/ProfileMenu.jsx'
+import { NavigationProgress } from '../components/NavigationProgress.jsx'
 import { Alert, Badge, FullPageSpinner, Logo } from '../components/ui.jsx'
 import { useSession } from '../features/auth/session.js'
 import { NotificationPanel } from '../features/notifications/NotificationPanel.jsx'
@@ -133,6 +134,7 @@ export function OrganizationLayout() {
 
   return (
     <div className="min-h-screen lg:pl-64">
+      <NavigationProgress />
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-slate-200 bg-white lg:block">
         <Sidebar {...sidebarProps} />

@@ -1,5 +1,6 @@
 // Page shells used outside an organization.
 import { Link, Outlet } from 'react-router'
+import { NavigationProgress } from '../components/NavigationProgress.jsx'
 import { ProfileMenu } from '../components/ProfileMenu.jsx'
 import { Logo } from '../components/ui.jsx'
 
@@ -21,6 +22,7 @@ export function AuthShell() {
 export function AccountShell() {
   return (
     <div className="min-h-screen">
+      <NavigationProgress />
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-6">
           <Link to="/app?switch=1" className="rounded-lg focus-visible:outline-2 focus-visible:outline-indigo-600">

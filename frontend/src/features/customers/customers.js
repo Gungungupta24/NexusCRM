@@ -65,9 +65,13 @@ export function useSaveCustomer(organizationId, customerId) {
 export function useArchiveCustomer(organizationId, customerId) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: () => apiDelete(`${baseUrl(organizationId)}/${customerId}`),
+    mutationFn: async () => (await apiDelete(`${baseUrl(organizationId)}/${customerId}`)).customer,
     // Only the lists: refetching the archived customer itself would answer 404.
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: listKey(organizationId) }),
+    // Archiving also cancels the customer's open tasks, so the task lists change too.
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: listKey(organizationId) })
+      queryClient.invalidateQueries({ queryKey: ['organization', organizationId, 'tasks'] })
+    },
   })
 }
 

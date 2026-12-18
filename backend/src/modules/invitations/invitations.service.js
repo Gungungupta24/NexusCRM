@@ -18,6 +18,7 @@ import { AppError } from "../../utils/AppError.js";
 import { assertWithinPlanLimit } from "../../utils/planLimits.js";
 import { lockOrganizationMembers, TRANSACTION_OPTIONS } from "../../utils/transaction.js";
 import { INVITE_TOKEN_PATTERN } from "./invitations.schemas.js";
+import { invalidateDashboard } from "../dashboard/dashboard.cache.js";
 
 export const INVITATION_TTL_HOURS = 48;
 
@@ -214,7 +215,7 @@ export async function acceptInvitation({ token, userId }) {
   if (!INVITE_TOKEN_PATTERN.test(token)) throw invitationNotFound();
   const tokenHash = hashToken(token);
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     // Prisma has no FOR UPDATE in its query API, hence the raw query (parameterised: safe).
     const locked = await tx.$queryRaw`SELECT "id", "organizationId" FROM "Invitation" WHERE "tokenHash" = ${tokenHash} FOR UPDATE`;
     if (locked.length === 0) throw invitationNotFound();
@@ -279,4 +280,6 @@ export async function acceptInvitation({ token, userId }) {
 
     return { organization, membership: { memberId: member.id, role: member.role } };
   }, TRANSACTION_OPTIONS);
+  await invalidateDashboard(result.organization.id); // a new member for the employee analytics
+  return result;
 }

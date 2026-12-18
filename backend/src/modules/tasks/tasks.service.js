@@ -10,6 +10,7 @@ import { invalidateDashboard } from "../dashboard/dashboard.cache.js";
 import { leadScope } from "../leads/leads.service.js";
 import { assertAssignable } from "../members/members.service.js";
 import { notify } from "../notifications/notifications.service.js";
+import { lockTaskRecord } from "./tasks.cascade.js";
 import { isOpenTask, openTask, overdueTask, taskScope } from "./tasks.scope.js";
 
 const taskSelect = {
@@ -126,6 +127,8 @@ export async function createTask(tenant, userId, { assignedMemberId, customerId,
 
   const task = await prisma.$transaction(async (tx) => {
     if (input.reminderAt) await assertRemindersAllowed(tx, organizationId);
+    // Waits for an archive or reassignment of the record in progress (see tasks.cascade.js).
+    await lockTaskRecord(tx, organizationId, { customerId, leadId });
     if (customerId && !(await tx.customer.findFirst({ where: { AND: [{ id: customerId }, customerScope(tenant)] }, select: { id: true } }))) {
       throw new AppError(400, "INVALID_CUSTOMER", "Choose one of your customers");
     }
@@ -166,6 +169,13 @@ export async function updateTask(tenant, userId, taskId, input) {
   }
 
   const { before, after } = await prisma.$transaction(async (tx) => {
+    // Reassigning and reopening depend on the customer or lead: lock it BEFORE the task (lock
+    // order of tasks.cascade.js). A task keeps its link, so reading it unlocked is safe.
+    if (input.assignedMemberId !== undefined || (input.status && isOpenTask(input.status))) {
+      const links = await tx.task.findFirst({ where: { id: taskId, ...taskScope(tenant) }, select: { customerId: true, leadId: true } });
+      if (!links) throw taskNotFound();
+      await lockTaskRecord(tx, organizationId, links);
+    }
     const current = await lockTask(tx, tenant, taskId);
     const previousMemberId = current.assignedMember.id;
     const changes = pickChanges({ ...current, assignedMemberId: previousMemberId }, input);
@@ -185,6 +195,11 @@ export async function updateTask(tenant, userId, taskId, input) {
 
     const closes = changes.status && isOpenTask(current.status) && !isOpenTask(changes.status);
     const reopens = changes.status && !isOpenTask(current.status) && isOpenTask(changes.status);
+    // An archived customer or lead has no open tasks (archiving cancels them).
+    if (reopens && (current.customer?.archivedAt || current.lead?.archivedAt)) {
+      const record = current.customer?.archivedAt ? "customer" : "lead";
+      throw new AppError(409, "RECORD_ARCHIVED", `This task is about an archived ${record}, so it can't be reopened`);
+    }
     if (reminderChanged) data.reminderSentAt = null; // a new time is a new reminder
     // A reminder time that passed while the task was closed is dropped, not sent late.
     else if (reopens && !current.reminderSentAt && current.reminderAt && current.reminderAt <= new Date()) data.reminderAt = null;

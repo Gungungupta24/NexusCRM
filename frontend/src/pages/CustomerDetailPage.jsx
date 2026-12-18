@@ -160,14 +160,15 @@ export function CustomerDetailPage() {
           onClose={closeDialog}
           onConfirm={() =>
             archive.mutate(undefined, {
-              onSuccess: () => {
-                toast.success(`${customer.name} archived`)
+              onSuccess: (result) => {
+                const tasks = result.cancelledTasks
+                toast.success(`${customer.name} archived${tasks ? `, ${tasks} open ${tasks === 1 ? 'task' : 'tasks'} cancelled` : ''}`)
                 navigate(listPath, { replace: true })
               },
             })
           }
         >
-          The customer disappears from your lists and can’t be restored from the app. Notes and closed deals are kept.
+          The customer disappears from your lists and can’t be restored from the app. Its open tasks are cancelled. Notes, closed deals and finished tasks are kept.
         </ConfirmDialog>
       )}
     </>

@@ -14,30 +14,23 @@
 //     employees               employee management                      [ADMIN]
 //     billing                 plan, upgrade and payment history        [ADMIN]
 import { createBrowserRouter } from 'react-router'
+import { FullPageSpinner } from './components/ui.jsx'
 import { PublicOnly, RequireAuth, RequireRole } from './components/guards.jsx'
 import { OrganizationLayout } from './layouts/OrganizationLayout.jsx'
 import { AccountShell, AuthShell } from './layouts/Shells.jsx'
-import { BillingPage } from './pages/BillingPage.jsx'
-import { CreateOrganizationPage } from './pages/CreateOrganizationPage.jsx'
-import { CustomerDetailPage } from './pages/CustomerDetailPage.jsx'
-import { CustomersPage } from './pages/CustomersPage.jsx'
-import { DashboardPage } from './pages/DashboardPage.jsx'
-import { DealDetailPage } from './pages/DealDetailPage.jsx'
-import { EmployeesPage } from './pages/EmployeesPage.jsx'
 import { NotFoundPage, RouteErrorPage } from './pages/ErrorPages.jsx'
-import { InvitePage } from './pages/InvitePage.jsx'
 import { LandingPage } from './pages/LandingPage.jsx'
-import { LeadDetailPage } from './pages/LeadDetailPage.jsx'
-import { LeadsPage } from './pages/LeadsPage.jsx'
 import { LoginPage } from './pages/LoginPage.jsx'
-import { OrganizationsPage } from './pages/OrganizationsPage.jsx'
-import { PipelinePage } from './pages/PipelinePage.jsx'
 import { RegisterPage } from './pages/RegisterPage.jsx'
-import { TasksPage } from './pages/TasksPage.jsx'
+
+// Pages inside the app are downloaded when first opened (code splitting): the first visit loads
+// only the public pages, and Recharts etc. come later. Vite makes one file per import() below.
+const page = (load, name) => async () => ({ Component: (await load())[name] })
 
 export const router = createBrowserRouter([
   {
     errorElement: <RouteErrorPage />,
+    hydrateFallbackElement: <FullPageSpinner />, // first page view, while its code loads
     children: [
       { path: '/', element: <LandingPage /> },
       {
@@ -50,7 +43,7 @@ export const router = createBrowserRouter([
               { path: '/register', element: <RegisterPage /> },
             ],
           },
-          { path: '/invite/:token', element: <InvitePage /> },
+          { path: '/invite/:token', lazy: page(() => import('./pages/InvitePage.jsx'), 'InvitePage') },
         ],
       },
       {
@@ -60,27 +53,27 @@ export const router = createBrowserRouter([
           {
             element: <AccountShell />,
             children: [
-              { index: true, element: <OrganizationsPage /> },
-              { path: 'new', element: <CreateOrganizationPage /> },
+              { index: true, lazy: page(() => import('./pages/OrganizationsPage.jsx'), 'OrganizationsPage') },
+              { path: 'new', lazy: page(() => import('./pages/CreateOrganizationPage.jsx'), 'CreateOrganizationPage') },
             ],
           },
           {
             path: ':organizationId',
             element: <OrganizationLayout />,
             children: [
-              { index: true, element: <DashboardPage /> },
-              { path: 'leads', element: <LeadsPage /> },
-              { path: 'leads/:leadId', element: <LeadDetailPage /> },
-              { path: 'customers', element: <CustomersPage /> },
-              { path: 'customers/:customerId', element: <CustomerDetailPage /> },
-              { path: 'deals', element: <PipelinePage /> },
-              { path: 'deals/:dealId', element: <DealDetailPage /> },
-              { path: 'tasks', element: <TasksPage /> },
+              { index: true, lazy: page(() => import('./pages/DashboardPage.jsx'), 'DashboardPage') },
+              { path: 'leads', lazy: page(() => import('./pages/LeadsPage.jsx'), 'LeadsPage') },
+              { path: 'leads/:leadId', lazy: page(() => import('./pages/LeadDetailPage.jsx'), 'LeadDetailPage') },
+              { path: 'customers', lazy: page(() => import('./pages/CustomersPage.jsx'), 'CustomersPage') },
+              { path: 'customers/:customerId', lazy: page(() => import('./pages/CustomerDetailPage.jsx'), 'CustomerDetailPage') },
+              { path: 'deals', lazy: page(() => import('./pages/PipelinePage.jsx'), 'PipelinePage') },
+              { path: 'deals/:dealId', lazy: page(() => import('./pages/DealDetailPage.jsx'), 'DealDetailPage') },
+              { path: 'tasks', lazy: page(() => import('./pages/TasksPage.jsx'), 'TasksPage') },
               {
                 element: <RequireRole roles={['ADMIN']} />,
                 children: [
-                  { path: 'employees', element: <EmployeesPage /> },
-                  { path: 'billing', element: <BillingPage /> },
+                  { path: 'employees', lazy: page(() => import('./pages/EmployeesPage.jsx'), 'EmployeesPage') },
+                  { path: 'billing', lazy: page(() => import('./pages/BillingPage.jsx'), 'BillingPage') },
                 ],
               },
               { path: '*', element: <NotFoundPage /> },

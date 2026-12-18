@@ -6,6 +6,7 @@ import { assertWithinPlanLimit } from "../../utils/planLimits.js";
 import { TRANSACTION_OPTIONS } from "../../utils/transaction.js";
 import { invalidateDashboard } from "../dashboard/dashboard.cache.js";
 import { OPEN_DEAL_STAGES } from "../deals/deals.stages.js";
+import { cancelOpenTasks, removeCancelledReminders } from "../tasks/tasks.cascade.js";
 
 export const customerSelect = {
   id: true,
@@ -155,10 +156,12 @@ export async function archiveCustomer(tenant, userId, customerId) {
     await tx.auditLog.create({
       data: { organizationId, userId, action: "customer.archived", entityType: "CUSTOMER", entityId: customerId },
     });
-    return { id: customerId, archivedAt };
+    const cancelled = await cancelOpenTasks(tx, { organizationId, userId, customerId, reason: "customer.archived" });
+    return { id: customerId, archivedAt, cancelled };
   }, TRANSACTION_OPTIONS);
+  await removeCancelledReminders(result.cancelled);
   await invalidateDashboard(organizationId);
-  return result;
+  return { id: result.id, archivedAt: result.archivedAt, cancelledTasks: result.cancelled.length };
 }
 
 // ── Interaction notes ───────────────────────────────────────────────────────────

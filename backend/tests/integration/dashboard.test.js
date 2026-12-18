@@ -34,7 +34,7 @@ beforeEach(async () => {
 
 const base = (organizationId = org.id) => `/api/v1/organizations/${organizationId}`;
 async function dashboard(agent, organizationId) {
-  const res = await agent.get(`${base(organizationId)}/dashboard`);
+  const res = await agent.get(`${base(organizationId)}/analytics/dashboard`);
   expect(res.status).toBe(200);
   return { cache: res.headers["x-cache"], ...res.body.data.dashboard };
 }
@@ -56,7 +56,7 @@ describe("dashboard", () => {
     expect(own).toMatchObject({ cache: "MISS", customers: { total: 1 }, leads: { total: 2, active: 2 } });
     expect(own.leads).not.toHaveProperty("unassigned");
     expect(await dashboard(outsider.agent, otherOrg.id)).toMatchObject({ customers: { total: 0 }, leads: { total: 0 } });
-    expect((await outsider.agent.get(`${base()}/dashboard`)).status).toBe(404);
+    expect((await outsider.agent.get(`${base()}/analytics/dashboard`)).status).toBe(404);
   });
 
   it("serves the second request from Redis, and reloads after every relevant change", async () => {

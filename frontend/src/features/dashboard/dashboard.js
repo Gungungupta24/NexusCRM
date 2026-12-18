@@ -6,7 +6,7 @@ import { apiGet } from '../../lib/api.js'
 export function useDashboard(organizationId) {
   return useQuery({
     queryKey: ['organization', organizationId, 'dashboard'],
-    queryFn: async () => (await apiGet(`/organizations/${organizationId}/dashboard`)).dashboard,
+    queryFn: async () => (await apiGet(`/organizations/${organizationId}/analytics/dashboard`)).dashboard,
     staleTime: 0,
   })
 }

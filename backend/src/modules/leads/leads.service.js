@@ -11,6 +11,7 @@ import { invalidateDashboard } from "../dashboard/dashboard.cache.js";
 import { assertAssignable } from "../members/members.service.js";
 import { notify } from "../notifications/notifications.service.js";
 import { getAllocationAccess } from "./allocation.service.js";
+import { cancelOpenTasks, moveOpenLeadTasks, removeCancelledReminders } from "../tasks/tasks.cascade.js";
 
 const leadSelect = {
   id: true,
@@ -219,6 +220,8 @@ export async function assignLead(tenant, userId, leadId, memberId) {
       },
     });
     await notifyAssignee(tx, tenant, lead);
+    // The previous employee can't open the lead any more, so their open tasks on it move along.
+    await moveOpenLeadTasks(tx, tenant, { userId, leadId, fromMemberId: previousMemberId, toMemberId: memberId });
     return lead;
   }, TRANSACTION_OPTIONS);
   await invalidateDashboard(organizationId);
@@ -315,8 +318,10 @@ export async function archiveLead(tenant, userId, leadId) {
     await tx.auditLog.create({
       data: { organizationId, userId, action: "lead.archived", entityType: "LEAD", entityId: leadId },
     });
-    return { id: leadId, archivedAt };
+    const cancelled = await cancelOpenTasks(tx, { organizationId, userId, leadId, reason: "lead.archived" });
+    return { id: leadId, archivedAt, cancelled };
   }, TRANSACTION_OPTIONS);
+  await removeCancelledReminders(result.cancelled);
   await invalidateDashboard(organizationId);
-  return result;
+  return { id: result.id, archivedAt: result.archivedAt, cancelledTasks: result.cancelled.length };
 }

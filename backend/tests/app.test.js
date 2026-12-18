@@ -13,6 +13,7 @@ vi.mock("../src/config/redis.js", () => ({
 const { prisma } = await import("../src/config/prisma.js");
 const { redis } = await import("../src/config/redis.js");
 const { createApp } = await import("../src/app.js");
+const { loggablePath } = await import("../src/middleware/errorHandler.js");
 
 const app = createApp();
 
@@ -83,6 +84,17 @@ describe("error handling", () => {
 
     expect(res.status).toBe(413);
     expect(res.body.error.code).toBe("PAYLOAD_TOO_LARGE");
+  });
+});
+
+describe("error logs", () => {
+  it("leave out query strings and invite tokens", () => {
+    const token = "A".repeat(43);
+    expect(loggablePath(`/api/v1/invitations/${token}/accept`)).toBe("/api/v1/invitations/[token]/accept");
+    expect(loggablePath("/api/v1/organizations/x/customers?search=kavya@example.com")).toBe("/api/v1/organizations/x/customers");
+    // An organization's invitation ids (UUIDs) stay readable: they are not secret.
+    const revoke = "/api/v1/organizations/x/invitations/0193f1c2-7a6b-7c3d-9e8f-0a1b2c3d4e5f/revoke";
+    expect(loggablePath(revoke)).toBe(revoke);
   });
 });
 

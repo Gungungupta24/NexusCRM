@@ -38,13 +38,20 @@ function toAppError(error) {
   return null; // unexpected error
 }
 
+// The path for the log, without secrets or personal data: the query string can hold search
+// terms (names, emails) and invite links carry their secret token in the path.
+export function loggablePath(originalUrl) {
+  const path = originalUrl.split("?")[0];
+  return path.replace(/(\/invitations\/)[A-Za-z0-9_-]{43}(?=\/|$)/, "$1[token]"); // see INVITE_TOKEN_PATTERN
+}
+
 // Express recognises an error handler by its 4 parameters, so `_next` must stay.
 export function errorHandler(error, req, res, _next) {
   const appError = toAppError(error);
 
   if (!appError) {
     // Unexpected: log the details server-side, return a generic message to the client.
-    console.error(`[error] ${req.method} ${req.originalUrl}`, error);
+    console.error(`[error] ${req.method} ${loggablePath(req.originalUrl)}`, error);
     return res.status(500).json({
       success: false,
       error: {

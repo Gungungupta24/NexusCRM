@@ -82,7 +82,11 @@ export function useAssignLead(organizationId, leadId) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (memberId) => (await apiPost(`${baseUrl(organizationId)}/${leadId}/assign`, { memberId })).lead,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: leadsKey(organizationId) }),
+    // The previous employee's open tasks on the lead move to the new assignee (backend).
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: leadsKey(organizationId) })
+      queryClient.invalidateQueries({ queryKey: ['organization', organizationId, 'tasks'] })
+    },
   })
 }
 
@@ -109,7 +113,11 @@ export function useConvertLead(organizationId, leadId) {
 export function useArchiveLead(organizationId, leadId) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: () => apiDelete(`${baseUrl(organizationId)}/${leadId}`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: listKey(organizationId) }),
+    mutationFn: async () => (await apiDelete(`${baseUrl(organizationId)}/${leadId}`)).lead,
+    // Archiving also cancels the lead's open tasks.
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: listKey(organizationId) })
+      queryClient.invalidateQueries({ queryKey: ['organization', organizationId, 'tasks'] })
+    },
   })
 }

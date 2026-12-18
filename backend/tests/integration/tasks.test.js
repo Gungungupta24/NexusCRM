@@ -107,8 +107,8 @@ describe("tasks", () => {
     expect(await list(admin.agent, `?customerId=${customer.id}`)).toEqual(["Later"]);
     expect(await list(admin.agent, `?assignedMemberId=${member.id}`)).toEqual(["Soon"]);
     expect(await list(admin.agent, "?search=LATE&status=OPEN&page=2&pageSize=1")).toEqual(["Later"]);
-    expect((await admin.agent.get(`${base()}/dashboard`)).body.data.dashboard.tasks).toEqual({ open: 3, overdue: 1 });
-    expect((await employee.agent.get(`${base()}/dashboard`)).body.data.dashboard.tasks).toEqual({ open: 1, overdue: 0 });
+    expect((await admin.agent.get(`${base()}/analytics/dashboard`)).body.data.dashboard.tasks).toEqual({ open: 3, overdue: 1 });
+    expect((await employee.agent.get(`${base()}/analytics/dashboard`)).body.data.dashboard.tasks).toEqual({ open: 1, overdue: 0 });
   });
 });
 
@@ -215,4 +215,75 @@ describe("notifications", () => {
     expect((await inbox(employee.agent)).unreadCount).toBe(0);
     expect((await inbox(admin.agent)).unreadCount).toBe(1);
   }, 60_000);
+});
+
+describe("tasks follow their customer or lead", () => {
+  const archive = (kind, id) => send(admin.agent, "delete", `${base()}/${kind}/${id}`);
+  const getTask = (id) => prisma.task.findUnique({ where: { id } });
+
+  it("archiving a customer or lead cancels its open tasks (reminders too) and leaves the rest", async () => {
+    const [customer, other] = [await addCustomer("Acme"), await addCustomer("Other")];
+    const open = await addTask({ customerId: customer.id, reminderAt: inDays(0.5), status: "IN_PROGRESS" });
+    const done = await addTask({ customerId: customer.id, status: "COMPLETED", completedAt: new Date() });
+    const unrelated = await addTask({ customerId: other.id });
+
+    const res = await archive("customers", customer.id);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.data.customer).toMatchObject({ cancelledTasks: 1 });
+    expect(await getTask(open.id)).toMatchObject({ status: "CANCELLED", completedAt: null, reminderVersion: 1 }); // queued reminder now ignored
+    expect((await getTask(done.id)).status).toBe("COMPLETED");
+    expect((await getTask(unrelated.id)).status).toBe("PENDING");
+    const audit = await prisma.auditLog.findFirst({ where: { entityId: open.id, action: "task.updated" } });
+    expect(audit.metadata).toMatchObject({ status: { from: "IN_PROGRESS", to: "CANCELLED" }, reason: "customer.archived" });
+    expect(code(await patch(admin.agent, open.id, { status: "PENDING" }))).toEqual([409, "RECORD_ARCHIVED"]);
+
+    const lead = await addLead("Kavya", member.id);
+    const leadTask = await addTask({ leadId: lead.id, assignedMemberId: member.id });
+    const archived = await archive("leads", lead.id);
+    expect(archived.status, JSON.stringify(archived.body)).toBe(200);
+    expect(archived.body.data.lead.cancelledTasks).toBe(1);
+    expect((await getTask(leadTask.id)).status).toBe("CANCELLED");
+    expect(code(await patch(admin.agent, leadTask.id, { status: "IN_PROGRESS" }))).toEqual([409, "RECORD_ARCHIVED"]);
+  });
+
+  it("reassigning a lead moves the previous employee's open tasks on it, and tells the new one", async () => {
+    const second = await registerAndLogin(app, { name: "Sana Second" });
+    const secondMember = await addMember(org.id, second.user.id);
+    const lead = await addLead("Kavya", member.id);
+    const mine = await addTask({ leadId: lead.id, assignedMemberId: member.id, title: "Call Kavya" });
+    const finished = await addTask({ leadId: lead.id, assignedMemberId: member.id, status: "COMPLETED", completedAt: new Date() });
+    const admins = await addTask({ leadId: lead.id, assignedMemberId: adminMemberId });
+    const elsewhere = await addTask({ assignedMemberId: member.id });
+
+    const assign = (memberId) => send(admin.agent, "post", `${base()}/leads/${lead.id}/assign`, { memberId });
+    expect((await assign(secondMember.id)).status).toBe(200);
+    expect((await getTask(mine.id)).assignedMemberId).toBe(secondMember.id);
+    expect((await getTask(finished.id)).assignedMemberId).toBe(member.id);
+    expect((await getTask(admins.id)).assignedMemberId).toBe(adminMemberId);
+    expect((await getTask(elsewhere.id)).assignedMemberId).toBe(member.id);
+    const notes = await prisma.notification.findMany({ where: { memberId: secondMember.id, type: "TASK_ASSIGNED" } });
+    expect(notes.map((note) => note.relatedEntityId)).toEqual([mine.id]);
+    expect((await second.agent.get(`${base()}/tasks/${mine.id}`)).status).toBe(200);
+    expect((await employee.agent.get(`${base()}/tasks/${mine.id}`)).status).toBe(404);
+
+    // Unassigned: the tasks go to the admin who did it, without notifying them about it.
+    expect((await assign(null)).status).toBe(200);
+    expect((await getTask(mine.id)).assignedMemberId).toBe(adminMemberId);
+    expect(await prisma.notification.count({ where: { memberId: adminMemberId, type: "TASK_ASSIGNED" } })).toBe(0);
+  });
+
+  it("never leaves an open task on a customer archived at the same moment", async () => {
+    for (let round = 0; round < 3; round++) {
+      const customer = await addCustomer(`Race ${round}`);
+      const [archived, created] = await Promise.all([
+        archive("customers", customer.id),
+        post(admin.agent, { title: `Race task ${round}`, customerId: customer.id }),
+      ]);
+      expect(archived.status).toBe(200);
+      // Either the task was created first and then cancelled, or it was refused (customer archived).
+      if (created.status === 201) expect((await getTask(created.body.data.task.id)).status, `round ${round}`).toBe("CANCELLED");
+      else expect(code(created)).toEqual([400, "INVALID_CUSTOMER"]);
+    }
+    expect(await prisma.task.count({ where: { status: { in: ["PENDING", "IN_PROGRESS"] } } })).toBe(0);
+  }, 120_000);
 });

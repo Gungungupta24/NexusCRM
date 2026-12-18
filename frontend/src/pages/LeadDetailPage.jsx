@@ -245,14 +245,15 @@ export function LeadDetailPage() {
           onClose={closeDialog}
           onConfirm={() =>
             archive.mutate(undefined, {
-              onSuccess: () => {
-                toast.success(`${lead.name} archived`)
+              onSuccess: (result) => {
+                const tasks = result.cancelledTasks
+                toast.success(`${lead.name} archived${tasks ? `, ${tasks} open ${tasks === 1 ? 'task' : 'tasks'} cancelled` : ''}`)
                 navigate(`${basePath}/leads`, { replace: true })
               },
             })
           }
         >
-          The lead disappears from your lists and can’t be restored from the app.
+          The lead disappears from your lists and can’t be restored from the app. Its open tasks are cancelled.
         </ConfirmDialog>
       )}
     </>

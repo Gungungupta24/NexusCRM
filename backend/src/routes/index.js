@@ -5,8 +5,8 @@ import { requireAuth } from "../middleware/requireAuth.js";
 import { requireTenant } from "../middleware/requireTenant.js";
 import { authRouter } from "../modules/auth/auth.routes.js";
 import { paymentsRouter, subscriptionRouter } from "../modules/billing/billing.routes.js";
+import { analyticsRouter } from "../modules/analytics/analytics.routes.js";
 import { customersRouter } from "../modules/customers/customers.routes.js";
-import { dashboardRouter } from "../modules/dashboard/dashboard.routes.js";
 import { dealsRouter } from "../modules/deals/deals.routes.js";
 import { healthRouter } from "../modules/health/health.routes.js";
 import { invitationsRouter, organizationInvitationsRouter } from "../modules/invitations/invitations.routes.js";
@@ -32,10 +32,11 @@ apiRouter.use("/organizations", organizationsRouter);
 // ── Tenant-scoped API ──────────────────────────────────────────────────────────
 // EVERYTHING under /organizations/:organizationId passes through requireAuth and
 // requireTenant first, so no tenant route can be added without membership checks.
-const tenantRouter = Router({ mergeParams: true });
+// Exported for tests/integration/security.test.js, which checks every route mounted here.
+export const tenantRouter = Router({ mergeParams: true });
 apiRouter.use("/organizations/:organizationId", requireAuth, requireTenant, tenantRouter);
 
-tenantRouter.use("/dashboard", dashboardRouter);
+tenantRouter.use("/analytics", analyticsRouter);
 tenantRouter.use("/members", membersRouter);
 tenantRouter.use("/invitations", organizationInvitationsRouter);
 tenantRouter.use("/customers", customersRouter);

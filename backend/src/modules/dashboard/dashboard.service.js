@@ -1,8 +1,9 @@
 // Dashboard figures for one organization, cached in Redis (cache-aside, see utils/cache.js).
-// Charts are added with the analytics module.
+// Served at GET /analytics/dashboard (modules/analytics); the Pro charts live there too.
 import { prisma } from "../../config/prisma.js";
 import { LeadStatus } from "../../generated/prisma/client.ts";
 import { getOrLoad } from "../../utils/cache.js";
+import { recentActivity } from "../analytics/activity.service.js";
 import { ACTIVE_LEAD_STATUSES } from "../../utils/planLimits.js";
 import { customerScope } from "../customers/customers.service.js";
 import { dealScope } from "../deals/deals.service.js";
@@ -15,7 +16,7 @@ import { DASHBOARD_SCOPE, DASHBOARD_TTL_SECONDS } from "./dashboard.cache.js";
 // records they can open.
 async function loadDashboard(tenant) {
   const isAdmin = tenant.role === "ADMIN";
-  const [customers, leadGroups, dealGroups, openTasks, overdueTasks, unassigned] = await Promise.all([
+  const [customers, leadGroups, dealGroups, openTasks, overdueTasks, unassigned, activity] = await Promise.all([
     prisma.customer.count({ where: customerScope(tenant) }),
     prisma.lead.groupBy({ by: ["status"], where: leadScope(tenant), _count: { _all: true } }),
     prisma.deal.groupBy({ by: ["stage"], where: dealScope(tenant), _count: { _all: true }, _sum: { amount: true } }),
@@ -24,6 +25,7 @@ async function loadDashboard(tenant) {
     isAdmin
       ? prisma.lead.count({ where: { ...leadScope(tenant), assignedMemberId: null, status: { in: ACTIVE_LEAD_STATUSES } } })
       : undefined,
+    recentActivity(tenant),
   ]);
 
   const byStatus = Object.fromEntries(Object.keys(LeadStatus).map((status) => [status, 0]));
@@ -50,6 +52,7 @@ async function loadDashboard(tenant) {
       wonValue: won ? won._sum.amount.toFixed(2) : "0.00",
     },
     tasks: { open: openTasks, overdue: overdueTasks },
+    recentActivity: activity,
     generatedAt: new Date().toISOString(),
   };
 }

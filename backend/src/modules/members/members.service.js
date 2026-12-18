@@ -4,6 +4,7 @@ import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../utils/AppError.js";
 import { assertWithinPlanLimit } from "../../utils/planLimits.js";
 import { lockOrganizationMembers, TRANSACTION_OPTIONS } from "../../utils/transaction.js";
+import { invalidateDashboard } from "../dashboard/dashboard.cache.js";
 
 export const memberSelect = {
   id: true,
@@ -58,7 +59,7 @@ export async function setMemberActive({ organizationId, actorMemberId, actorUser
     throw new AppError(409, "CANNOT_DEACTIVATE_SELF", "You cannot deactivate your own membership");
   }
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     // See lockOrganizationMembers: makes the "last admin" check race-free.
     await lockOrganizationMembers(tx, organizationId);
 
@@ -102,4 +103,6 @@ export async function setMemberActive({ organizationId, actorMemberId, actorUser
 
     return updated;
   }, TRANSACTION_OPTIONS);
+  await invalidateDashboard(organizationId); // the employee analytics list active members
+  return result;
 }

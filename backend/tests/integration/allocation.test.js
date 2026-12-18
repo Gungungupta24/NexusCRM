@@ -208,4 +208,17 @@ describe("recovery", () => {
     worker = createLeadAllocationWorker();
     expect((await settled(lead.id)).allocationStatus).toBe("ASSIGNED");
   });
+
+  it("answers the request even when Redis hangs instead of failing, and the lead waits as PENDING", async () => {
+    // A frozen connection: the queue never answers (neither success nor error).
+    vi.spyOn(getLeadAllocationQueue(), "getJob").mockReturnValueOnce(new Promise(() => {}));
+    const started = Date.now();
+    const lead = await createLead(); // expects 201
+    expect(Date.now() - started).toBeLessThan(15_000); // 3 s queue timeout + a few database round trips
+    expect(lead.allocationStatus).toBe("PENDING");
+    expect(await getLeadAllocationQueue().getWaitingCount()).toBe(0);
+
+    const later = new Date(Date.now() + 5 * 60_000);
+    expect(await reconcilePendingAllocations(later)).toEqual({ found: 1, queued: 1 });
+  });
 });
