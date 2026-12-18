@@ -34,12 +34,13 @@ describe("proxy gate", () => {
   });
 
   it("behind the gate, counts the visitor at a fixed position from the right, so forged entries don't count", async () => {
-    // As live: whatever the visitor sends stays in front; Vercel, Cloudflare and Render append.
+    // As measured live: whatever the visitor sends stays in front; Vercel adds the visitor, and the
+    // proxies behind it add two more entries (TRUST_PROXY_HOPS=3).
     const proxied = express();
-    proxied.set("trust proxy", 4);
+    proxied.set("trust proxy", 3);
     proxied.use(createProxyGate(SECRET));
     proxied.get("/api/v1/whoami", (req, res) => res.json({ ip: requestIp(req), secretSeen: req.get(PROXY_SECRET_HEADER) ?? null }));
-    const chain = (forged) => [...forged, "203.0.113.7", "76.76.21.1", "104.23.1.1", "10.0.0.5"].join(", ");
+    const chain = (forged) => [...forged, "203.0.113.7", "76.76.21.1", "104.23.1.1"].join(", ");
 
     for (const forged of [[], ["9.9.9.1"], ["9.9.9.1", "9.9.9.2", "9.9.9.3"]]) {
       const res = await request(proxied).get("/api/v1/whoami").set(PROXY_SECRET_HEADER, SECRET).set("X-Forwarded-For", chain(forged));

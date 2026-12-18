@@ -35,11 +35,12 @@ services:
         value: "24"
       - key: RATE_LIMIT_ENABLED
         value: "true"
-      # X-Forwarded-For arrives as [what the visitor sent..., visitor (Vercel), Vercel egress,
-      # Cloudflare, Render edge]: the visitor is the 4th entry from the right. Safe only together
-      # with PROXY_SECRET (every request then takes this path). Checked live with a forged header.
+      # X-Forwarded-For arrives as [what the visitor sent..., visitor (added by Vercel), two
+      # entries added by the proxies behind it]: the visitor is the 3rd entry from the right.
+      # Measured live 2026-12-18 with forged entries (4 counted the last forged one). Safe only
+      # together with PROXY_SECRET, which forces every request onto this path.
       - key: TRUST_PROXY_HOPS
-        value: "4"
+        value: "3"
       # Every Redis key (cache, rate limits, queues) starts with this: production shares the
       # development Redis database and stays apart from it.
       - key: REDIS_KEY_PREFIX

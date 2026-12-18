@@ -155,12 +155,12 @@ background checks against the database around the clock.
 
 ## Things to know
 
-- **Only through the website (`PROXY_SECRET`) and the visitor's IP (`TRUST_PROXY_HOPS=4`):**
+- **Only through the website (`PROXY_SECRET`) and the visitor's IP (`TRUST_PROXY_HOPS=3`):**
   Vercel adds a secret header to every `/api` request (`frontend/vercel.json`, value from the
   Vercel environment variable `PROXY_SECRET`). With the same value on Render, the API refuses
   requests without it (403 `DIRECT_ACCESS_FORBIDDEN`), except `/health` and the Razorpay webhook.
-  Vercel, Cloudflare and Render each *append* to `X-Forwarded-For` (a visitor's forged entries stay
-  in front), so the visitor is the 4th entry from the right: `TRUST_PROXY_HOPS=4`. That count is
+  The proxies *append* to `X-Forwarded-For` (a visitor's forged entries stay in front); measured
+  live, the visitor is the 3rd entry from the right: `TRUST_PROXY_HOPS=3`. That count is
   safe only because the gate forces every request onto the same path. If the hosting chain
   changes, re-check it (send a forged `X-Forwarded-For` through the website; the rate-limit key
   must still show the real IP). Login is also limited per email (50 per hour).
