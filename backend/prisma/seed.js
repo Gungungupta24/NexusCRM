@@ -198,10 +198,10 @@ async function main() {
     leads: [
       { name: "Kavya Joshi", email: "kavya@pixelshoes.test", companyName: "Pixel Shoes", source: "WEBSITE", priority: "HIGH", status: "NEW", assignedTo: "ravi" },
       { name: "Rohan Das", email: "rohan@brewhouse.test", companyName: "Brew House", source: "REFERRAL", priority: "MEDIUM", status: "CONTACTED", assignedTo: "neha" },
-      { name: "Sneha Pillai", companyName: "Petal Florists", source: "SOCIAL_MEDIA", priority: "LOW", status: "QUALIFIED", assignedTo: "ravi" },
+      { name: "Sneha Pillai", phone: "+91 90000 30001", companyName: "Petal Florists", source: "SOCIAL_MEDIA", priority: "LOW", status: "QUALIFIED", assignedTo: "ravi" },
       { name: "Imran Sheikh", email: "imran@quickfix.test", companyName: "QuickFix Repairs", source: "DIRECT", priority: "MEDIUM", status: "LOST", assignedTo: "neha" },
       { name: "Green Leaf Cafe (lead)", email: "team@greenleaf.test", companyName: "Green Leaf Cafe", source: "WEBSITE", priority: "HIGH", status: "CONVERTED", assignedTo: "ravi", convertedToCustomer: 3 },
-      { name: "Tara Kapoor", companyName: "Kapoor Interiors", source: "OTHER", priority: "MEDIUM", status: "NEW" },
+      { name: "Tara Kapoor", phone: "+91 90000 30002", companyName: "Kapoor Interiors", source: "OTHER", priority: "MEDIUM", status: "NEW" },
     ],
     deals: [
       { customer: 0, assignedTo: "ravi", title: "Social media package - 6 months", amount: "90000.00", stage: "PROPOSAL", expectedClosingDate: daysFromNow(14) },
@@ -241,10 +241,10 @@ async function main() {
     leads: [
       { name: "Farah Khan", email: "farah@retailhub.test", companyName: "RetailHub", source: "WEBSITE", priority: "HIGH", status: "NEW", assignedTo: "arjun" },
       { name: "Dev Patel", email: "dev@agrotech.test", companyName: "AgroTech", source: "REFERRAL", priority: "MEDIUM", status: "CONTACTED", assignedTo: "priya" },
-      { name: "Leena George", companyName: "TravelNest", source: "SOCIAL_MEDIA", priority: "MEDIUM", status: "QUALIFIED", assignedTo: "neha" },
+      { name: "Leena George", phone: "+91 90000 30003", companyName: "TravelNest", source: "SOCIAL_MEDIA", priority: "MEDIUM", status: "QUALIFIED", assignedTo: "neha" },
       { name: "Sameer Gupta", email: "sameer@fleetgo.test", companyName: "FleetGo", source: "DIRECT", priority: "LOW", status: "NEW", assignedTo: "arjun" },
       { name: "Bluepeak Finance (lead)", email: "cto@bluepeak.test", companyName: "Bluepeak Finance", source: "REFERRAL", priority: "HIGH", status: "CONVERTED", assignedTo: "priya", convertedToCustomer: 1 },
-      { name: "Anil Menon", companyName: "Menon Exports", source: "OTHER", priority: "LOW", status: "LOST", assignedTo: "neha" },
+      { name: "Anil Menon", phone: "+91 90000 30004", companyName: "Menon Exports", source: "OTHER", priority: "LOW", status: "LOST", assignedTo: "neha" },
       { name: "Riya Sen", email: "riya@cloudkitchen.test", companyName: "CloudKitchen", source: "WEBSITE", priority: "HIGH", status: "NEW" },
       { name: "Vivek Bose", email: "vivek@solargrid.test", companyName: "SolarGrid", source: "WEBSITE", priority: "MEDIUM", status: "NEW" },
     ],

@@ -1,5 +1,6 @@
 // Customer management (tenant-scoped). `tenant` is req.tenant, verified by requireTenant.
 import { prisma } from "../../config/prisma.js";
+import { assertContactKept, assertUniqueEmail } from "../../utils/contacts.js";
 import { AppError } from "../../utils/AppError.js";
 import { paginationMeta, pickChanges, searchWhere, toSkipTake } from "../../utils/listing.js";
 import { assertWithinPlanLimit } from "../../utils/planLimits.js";
@@ -95,6 +96,7 @@ export async function createCustomer(tenant, userId, input) {
   const { organizationId, memberId } = tenant;
   const result = await prisma.$transaction(async (tx) => {
     await assertWithinPlanLimit(tx, organizationId, "activeCustomers");
+    await assertUniqueEmail(tx, { organizationId, model: "customer", email: input.email });
     const customer = await tx.customer.create({
       data: { ...input, organizationId, createdByMemberId: memberId },
       select: customerSelect,
@@ -114,6 +116,8 @@ export function updateCustomer(tenant, userId, customerId, input) {
     const current = await findCustomer(tx, tenant, customerId);
     const changes = pickChanges(current, input);
     if (Object.keys(changes).length === 0) return current;
+    assertContactKept(current, changes);
+    if (changes.email) await assertUniqueEmail(tx, { organizationId, model: "customer", email: changes.email, exceptId: customerId });
 
     const customer = await tx.customer.update({
       // archivedAt again: if it was archived since the read above, this is a 404.

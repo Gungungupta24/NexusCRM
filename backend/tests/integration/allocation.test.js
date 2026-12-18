@@ -53,7 +53,7 @@ afterEach(async () => {
 
 const url = (rest = "") => `/api/v1/organizations/${org.id}${rest}`;
 async function createLead(body = {}) {
-  const res = await send(admin.agent, "post", url("/leads"), { name: "Lead", ...body });
+  const res = await send(admin.agent, "post", url("/leads"), { name: "Lead", phone: "+91 90000 00001", ...body });
   expect(res.status).toBe(201);
   return res.body.data.lead;
 }

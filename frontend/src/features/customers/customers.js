@@ -16,17 +16,33 @@ export const optionalEmail = z
   .max(254, 'Email is too long')
   .refine((value) => value === '' || emailFormat.safeParse(value).success, 'Enter a valid email address')
 export const optionalText = (max) => z.string().trim().max(max, `Use at most ${max} characters`)
+// Same rule as the API (backend/src/utils/schemas.js): digits, spaces, "+" only at the start,
+// "-", "(", ")", "."; 7 to 15 digits.
+const isPhoneNumber = (value) => /^\+?[\d\s().-]+$/.test(value) && /^\d{7,15}$/.test(value.replace(/\D/g, ''))
+export const optionalPhone = z
+  .string()
+  .trim()
+  .max(30, 'Use at most 30 characters')
+  .refine((value) => value === '' || isPhoneNumber(value), 'Enter a valid phone number')
+// Customers and leads need at least one way to reach the person.
+const CONTACT_REQUIRED = 'Add an email or a phone number'
+export const requireEmailOrPhone = (values, ctx) => {
+  if (values.email || values.phone) return
+  for (const path of ['email', 'phone']) ctx.addIssue({ code: 'custom', path: [path], message: CONTACT_REQUIRED })
+}
 export const requiredName = z.string().trim().min(1, 'Name is required').max(150, 'Name is too long')
 
-export const customerSchema = z.object({
-  name: requiredName,
-  email: optionalEmail,
-  phone: optionalText(30),
-  companyName: optionalText(150),
-  address: optionalText(500),
-  status: z.enum(Object.keys(CUSTOMER_STATUS)),
-  notes: optionalText(5000),
-})
+export const customerSchema = z
+  .object({
+    name: requiredName,
+    email: optionalEmail,
+    phone: optionalPhone,
+    companyName: optionalText(150),
+    address: optionalText(500),
+    status: z.enum(Object.keys(CUSTOMER_STATUS)),
+    notes: optionalText(5000),
+  })
+  .superRefine(requireEmailOrPhone)
 
 const baseUrl = (organizationId) => `/organizations/${organizationId}/customers`
 // Keys are nested, so invalidating customersKey refreshes lists, details and notes together.

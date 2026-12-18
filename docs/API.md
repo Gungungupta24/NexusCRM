@@ -71,8 +71,17 @@ forwards it to the API); direct calls to the API host are refused.
 | PATCH | `/leads/:leadId` | member | edit (employees: status only) |
 | POST | `/leads/:leadId/assign` | admin | assign to a member or unassign; moves the previous employee's open tasks |
 | POST | `/leads/:leadId/allocate` | admin | automatic assignment now (Pro) |
-| POST | `/leads/:leadId/convert` | member | convert into a customer (once; the lead becomes read-only) |
+| POST | `/leads/:leadId/convert` | member | convert into a customer (once; the lead becomes read-only; `409 DUPLICATE_EMAIL` if an active customer has its email) |
 | DELETE | `/leads/:leadId` | admin | archive; cancels its open tasks |
+
+Contact rules for customers and leads:
+- A new record needs an `email` or a `phone` (else `400 VALIDATION_ERROR` on both fields). An edit
+  that touches them may not remove the last one; older records without either stay editable.
+- `phone` is optional but must look like a number: digits, spaces, `+` only at the start, `-`,
+  `(`, `)`, `.`, with 7 to 15 digits. It is stored as typed.
+- An email may be used by only one active customer, and by only one open lead, per organization
+  (letter case ignored): `409 DUPLICATE_EMAIL` with `details: [{ path: "email" }]`. Archived
+  records and converted leads may repeat it.
 
 ### Deals (pipeline)
 | Method | Path | Access | Purpose |
@@ -129,5 +138,5 @@ A record outside this scope answers `404`, the same as one that doesn't exist.
 | 401 | `UNAUTHORIZED`, `INVALID_CREDENTIALS` | no or expired session, wrong login |
 | 403 | `FORBIDDEN`, `MEMBERSHIP_INACTIVE`, `PRO_REQUIRED`, `PLAN_LIMIT_REACHED`, `INVITATION_EMAIL_MISMATCH`, `INVALID_ORIGIN`, `DIRECT_ACCESS_FORBIDDEN` | role, deactivated member, Free plan, plan limit reached, wrong account for an invitation, foreign origin, call around the website |
 | 404 | `NOT_FOUND` | doesn't exist or outside your scope or organization |
-| 409 | `LEAD_ALREADY_CONVERTED`, `CUSTOMER_HAS_OPEN_DEALS`, `RECORD_ARCHIVED`, … | the record's state forbids the change |
+| 409 | `LEAD_ALREADY_CONVERTED`, `CUSTOMER_HAS_OPEN_DEALS`, `RECORD_ARCHIVED`, `DUPLICATE_EMAIL`, … | the record's state forbids the change, or the email is already used |
 | 429 | `RATE_LIMITED` | too many requests (`Retry-After`) |

@@ -131,3 +131,17 @@ describe("security headers and CORS", () => {
     expect(res.headers["access-control-allow-origin"]).toBeUndefined();
   });
 });
+
+describe("phone numbers (customers and leads)", () => {
+  it("accepts what people type and refuses what isn't a phone number", async () => {
+    const { optionalPhone } = await import("../src/utils/schemas.js");
+    for (const ok of ["+91 98765 43210", "(022) 2345-6789", "080.2345.6789", "1234567", "+123456789012345", "  98765 43210  "]) {
+      expect(optionalPhone.safeParse(ok).success, ok).toBe(true);
+    }
+    for (const bad of ["abc", "123456", "+1234567890123456", "98765+43210", "98765 4321x", "++919876543210"]) {
+      expect(optionalPhone.safeParse(bad).success, bad).toBe(false);
+    }
+    expect(optionalPhone.parse("")).toBeNull(); // an emptied field is "no phone"
+    expect(optionalPhone.parse(" +91 98765 43210 ")).toBe("+91 98765 43210"); // stored as typed, trimmed
+  });
+});

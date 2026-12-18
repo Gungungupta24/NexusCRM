@@ -175,7 +175,7 @@ describe("notifications", () => {
   const inbox = async (agent) => (await agent.get(`${base()}/notifications`)).body.data;
 
   it("tell people about leads and tasks they get from somebody else", async () => {
-    const lead = (await send(admin.agent, "post", `${base()}/leads`, { name: "Kavya", assignedMemberId: member.id })).body.data.lead;
+    const lead = (await send(admin.agent, "post", `${base()}/leads`, { name: "Kavya", phone: "+91 90000 00001", assignedMemberId: member.id })).body.data.lead;
     const second = await addLead("Meera");
     await send(admin.agent, "post", `${base()}/leads/${second.id}/assign`, { memberId: member.id });
     await send(admin.agent, "post", `${base()}/leads/${second.id}/assign`, { memberId: member.id }); // repeated: no news

@@ -1,6 +1,7 @@
 // Lead management (tenant-scoped): CRUD, manual assignment and conversion to a customer.
 // Automatic assignment is in allocation.service.js.
 import { prisma } from "../../config/prisma.js";
+import { assertContactKept, assertUniqueEmail } from "../../utils/contacts.js";
 import { AppError } from "../../utils/AppError.js";
 import { paginationMeta, pickChanges, searchWhere, toSkipTake } from "../../utils/listing.js";
 import { ACTIVE_LEAD_STATUSES, assertWithinPlanLimit } from "../../utils/planLimits.js";
@@ -130,6 +131,7 @@ export async function createLead(tenant, userId, { assignedMemberId = null, ...i
     // afterwards, the request isn't lost: reconciliation finds the PENDING lead.
     const autoAllocate = !assignedMemberId && (await getAllocationAccess(tx, organizationId)).allowed;
     await assertWithinPlanLimit(tx, organizationId, "activeLeads");
+    await assertUniqueEmail(tx, { organizationId, model: "lead", email: input.email });
 
     const lead = await tx.lead.create({
       data: { ...input, ...(autoAllocate ? pendingAllocation() : assignmentData(assignedMemberId)), organizationId, createdByMemberId: memberId },
@@ -165,10 +167,12 @@ export async function updateLead(tenant, userId, leadId, input) {
 
     const changes = pickChanges(current, input);
     if (Object.keys(changes).length === 0) return current;
+    assertContactKept(current, changes);
 
     // Reopening a LOST lead makes it active again, so it needs a free slot in the plan.
     const reopens = changes.status && !ACTIVE_LEAD_STATUSES.includes(current.status);
     if (reopens) await assertWithinPlanLimit(tx, organizationId, "activeLeads");
+    if (changes.email) await assertUniqueEmail(tx, { organizationId, model: "lead", email: changes.email, exceptId: leadId });
 
     const lead = await tx.lead.update({
       where: { organizationId_id: { organizationId, id: leadId } },
@@ -279,6 +283,7 @@ export async function convertLead(tenant, userId, leadId) {
       throw new AppError(409, "LEAD_LOST", "This lead is marked as lost. Reopen it before converting");
     }
     await assertWithinPlanLimit(tx, organizationId, "activeCustomers");
+    await assertUniqueEmail(tx, { organizationId, model: "customer", email: lead.email });
 
     const customer = await tx.customer.create({
       data: {

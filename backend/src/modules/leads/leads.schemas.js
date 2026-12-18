@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { LeadPriority, LeadSource, LeadStatus } from "../../generated/prisma/client.ts";
-import { hasChanges, NO_CHANGES_MESSAGE, optionalEmail, optionalText, paginationQuery, searchQuery } from "../../utils/schemas.js";
+import { hasChanges, NO_CHANGES_MESSAGE, optionalEmail, optionalPhone, optionalText, paginationQuery, requireEmailOrPhone, searchQuery } from "../../utils/schemas.js";
 
 const name = z.string().trim().min(1, "Name is required").max(150);
 
 const optionalFields = {
   email: optionalEmail,
-  phone: optionalText(30),
+  phone: optionalPhone,
   companyName: optionalText(150),
   description: optionalText(5000),
 };
@@ -34,7 +34,8 @@ export const createLeadSchema = z
     priority: z.enum(LeadPriority).default("MEDIUM"),
     assignedMemberId: z.uuid("Invalid member id").nullable().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine(requireEmailOrPhone);
 
 // CONVERTED is excluded: only POST /convert may set it, together with the new customer.
 const editableStatus = z.enum(LeadStatus).exclude(["CONVERTED"], "Use the convert action to convert a lead");

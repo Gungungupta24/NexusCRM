@@ -2,7 +2,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { apiDelete, apiGet, apiList, apiPatch, apiPost } from '../../lib/api.js'
-import { customersKey, optionalEmail, optionalText, requiredName } from '../customers/customers.js'
+import { customersKey, optionalEmail, optionalPhone, optionalText, requiredName, requireEmailOrPhone } from '../customers/customers.js'
 
 export const LEAD_STATUS = {
   NEW: { label: 'New', tone: 'indigo' },
@@ -26,18 +26,19 @@ export const LEAD_SOURCE = {
   OTHER: { label: 'Other' },
 }
 
-export const leadSchema = z.object({
+const leadFields = z.object({
   name: requiredName,
   email: optionalEmail,
-  phone: optionalText(30),
+  phone: optionalPhone,
   companyName: optionalText(150),
   source: z.enum(Object.keys(LEAD_SOURCE)),
   priority: z.enum(Object.keys(LEAD_PRIORITY)),
   description: optionalText(5000),
 })
+export const leadSchema = leadFields.superRefine(requireEmailOrPhone)
 
 // While creating, the admin can assign the lead right away ('' = nobody yet).
-export const newLeadSchema = leadSchema.extend({ assignedMemberId: z.string() })
+export const newLeadSchema = leadFields.extend({ assignedMemberId: z.string() }).superRefine(requireEmailOrPhone)
 
 const baseUrl = (organizationId) => `/organizations/${organizationId}/leads`
 const leadsKey = (organizationId) => ['organization', organizationId, 'leads']

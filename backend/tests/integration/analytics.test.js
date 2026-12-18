@@ -235,17 +235,17 @@ describe("employee performance", () => {
 
 describe("recent activity", () => {
   it("shows employees changes to records they can open, admins everything, nobody another organization's", async () => {
-    const created = await send(admin.agent, "post", `${base()}/customers`, { name: "Visible Co" });
+    const created = await send(admin.agent, "post", `${base()}/customers`, { name: "Visible Co", phone: "+91 90000 00001" });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     const visibleCustomer = created.body.data.customer;
-    await send(admin.agent, "post", `${base()}/customers`, { name: "Hidden Co" });
+    await send(admin.agent, "post", `${base()}/customers`, { name: "Hidden Co", phone: "+91 90000 00001" });
     const deal = (
       await send(admin.agent, "post", `${base()}/deals`, { title: "Shared deal", customerId: visibleCustomer.id, assignedMemberId: member.id, amount: "10.00" })
     ).body.data.deal;
     expect((await send(admin.agent, "patch", `${base()}/deals/${deal.id}/stage`, { stage: "PROPOSAL" })).status).toBe(200);
     const doomed = (await send(admin.agent, "post", `${base()}/deals`, { title: "Doomed deal", customerId: visibleCustomer.id, amount: "1.00" })).body.data.deal;
     expect((await send(admin.agent, "delete", `${base()}/deals/${doomed.id}`)).status).toBe(200);
-    await send(outsider.agent, "post", `${base(otherOrg.id)}/customers`, { name: "Foreign Co" });
+    await send(outsider.agent, "post", `${base(otherOrg.id)}/customers`, { name: "Foreign Co", phone: "+91 90000 00001" });
 
     const feed = async (agent, organizationId) => (await get(agent, "dashboard", organizationId)).body.data.dashboard.recentActivity;
 
@@ -269,7 +269,7 @@ describe("recent activity", () => {
   });
 
   it("names the assignee, and a new change shows up at once", async () => {
-    const lead = (await send(admin.agent, "post", `${base()}/leads`, { name: "Kavya" })).body.data.lead;
+    const lead = (await send(admin.agent, "post", `${base()}/leads`, { name: "Kavya", phone: "+91 90000 00001" })).body.data.lead;
     expect((await get(admin.agent, "dashboard")).headers["x-cache"]).toBe("MISS");
     expect((await get(admin.agent, "dashboard")).headers["x-cache"]).toBe("HIT");
     const assigned = await send(admin.agent, "post", `${base()}/leads/${lead.id}/assign`, { memberId: member.id });

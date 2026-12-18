@@ -24,7 +24,7 @@ beforeEach(async () => {
 
 const url = (organizationId, rest = "") => `/api/v1/organizations/${organizationId}/leads${rest}`;
 async function createLead(agent, organizationId, body = {}) {
-  const res = await send(agent, "post", url(organizationId), { name: "Lead", ...body });
+  const res = await send(agent, "post", url(organizationId), { name: "Lead", phone: "+91 90000 00001", ...body });
   expect(res.status).toBe(201);
   return res.body.data.lead;
 }
@@ -38,8 +38,8 @@ describe("lead CRUD", () => {
     const lead = await createLead(admin.agent, org.id, { name: "Kavya", email: "K@X.test", priority: "HIGH", source: "WEBSITE" });
     expect(lead).toMatchObject({ status: "NEW", priority: "HIGH", source: "WEBSITE", email: "k@x.test", assignedMember: null });
 
-    const updated = await patch(admin.agent, lead.id, { status: "CONTACTED", phone: "123" });
-    expect(updated.body.data.lead).toMatchObject({ status: "CONTACTED", phone: "123", priority: "HIGH", source: "WEBSITE" });
+    const updated = await patch(admin.agent, lead.id, { status: "CONTACTED", phone: "+91 98765 43210" });
+    expect(updated.body.data.lead).toMatchObject({ status: "CONTACTED", phone: "+91 98765 43210", priority: "HIGH", source: "WEBSITE" });
 
     expect((await send(admin.agent, "delete", url(org.id, `/${lead.id}`))).status).toBe(200);
     expect((await admin.agent.get(url(org.id, `/${lead.id}`))).status).toBe(404);
@@ -52,7 +52,7 @@ describe("lead CRUD", () => {
 
   it("validates input and never lets PATCH set CONVERTED or the assignee", async () => {
     expect((await send(admin.agent, "post", url(org.id), { name: "" })).status).toBe(400);
-    expect((await send(admin.agent, "post", url(org.id), { name: "A", priority: "URGENT" })).status).toBe(400);
+    expect((await send(admin.agent, "post", url(org.id), { name: "A", phone: "+91 90000 00001", priority: "URGENT" })).status).toBe(400);
     const lead = await createLead(admin.agent, org.id);
     expect((await patch(admin.agent, lead.id, {})).status).toBe(400);
     expect((await patch(admin.agent, lead.id, { status: "CONVERTED" })).status).toBe(400);
@@ -124,7 +124,7 @@ describe("assignment", () => {
       const res = await assign(admin.agent, lead.id, memberId);
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe("INVALID_ASSIGNEE");
-      expect((await send(admin.agent, "post", url(org.id), { name: "X", assignedMemberId: memberId })).status).toBe(400);
+      expect((await send(admin.agent, "post", url(org.id), { name: "X", phone: "+91 90000 00001", assignedMemberId: memberId })).status).toBe(400);
     }
     expect(await prisma.lead.count()).toBe(1);
   });
@@ -133,12 +133,12 @@ describe("assignment", () => {
 describe("conversion", () => {
   it("creates the customer from the lead, links both, and makes the lead read-only", async () => {
     const lead = await createLead(admin.agent, org.id, {
-      name: "Kavya", email: "k@x.test", phone: "1", companyName: "Pixel", description: "Wants a site", assignedMemberId: employeeMember.id,
+      name: "Kavya", email: "k@x.test", phone: "+91 90000 00003", companyName: "Pixel", description: "Wants a site", assignedMemberId: employeeMember.id,
     });
     const res = await convert(employee.agent, lead.id);
     expect(res.status).toBe(201);
     const { customer } = res.body.data;
-    expect(customer).toMatchObject({ name: "Kavya", email: "k@x.test", phone: "1", companyName: "Pixel", notes: "Wants a site", status: "ACTIVE" });
+    expect(customer).toMatchObject({ name: "Kavya", email: "k@x.test", phone: "+91 90000 00003", companyName: "Pixel", notes: "Wants a site", status: "ACTIVE" });
     expect(res.body.data.lead).toMatchObject({ status: "CONVERTED", convertedCustomer: { id: customer.id } });
     expect(res.body.data.lead.convertedAt).not.toBeNull();
 
@@ -196,7 +196,7 @@ describe("tenant isolation", () => {
 describe("plan limit", () => {
   it("Free stops at 100 active leads; a LOST lead frees a slot but cannot be reopened past the limit", async () => {
     await addLeads(org.id, adminMemberId, 99);
-    const results = await Promise.all(["a", "b"].map((name) => send(admin.agent, "post", url(org.id), { name })));
+    const results = await Promise.all(["a", "b"].map((name) => send(admin.agent, "post", url(org.id), { name, phone: "+91 90000 00001" })));
     expect(results.map((r) => r.status).sort()).toEqual([201, 403]); // only one gets the last slot
     expect(results.find((r) => r.status === 403).body.error.code).toBe("PLAN_LIMIT_REACHED");
 
@@ -210,5 +210,46 @@ describe("plan limit", () => {
     // Moving an already active lead needs no new slot.
     const active = await prisma.lead.findFirst({ where: { organizationId: org.id, status: "NEW" } });
     expect((await patch(admin.agent, active.id, { status: "CONTACTED" })).status).toBe(200);
+  });
+});
+
+describe("contact details", () => {
+  const post = (body) => send(admin.agent, "post", url(org.id), { name: "Contact Lead", ...body });
+
+  it("needs an email or a phone; a valid phone is required if one is given", async () => {
+    const none = await post({});
+    expect(none.status).toBe(400);
+    expect(none.body.error.details.map((issue) => issue.path)).toEqual(["email", "phone"]);
+    expect((await post({ phone: "abc" })).status).toBe(400);
+    expect((await post({ phone: "+91 98765 43210" })).status).toBe(201);
+  });
+
+  it("an employee can still change the status of an old lead without contact details", async () => {
+    const old = await prisma.lead.create({
+      data: { organizationId: org.id, createdByMemberId: adminMemberId, name: "Legacy", assignedMemberId: employeeMember.id },
+      select: { id: true },
+    });
+    expect((await patch(employee.agent, old.id, { status: "CONTACTED" })).status).toBe(200);
+    const lead = await createLead(admin.agent, org.id, { phone: "+91 98765 43210" });
+    expect((await patch(admin.agent, lead.id, { phone: "" })).status).toBe(400);
+  });
+
+  it("refuses a second open lead with the same email, but not after conversion", async () => {
+    const first = await createLead(admin.agent, org.id, { email: "kavya@example.test" });
+    const again = await post({ email: "Kavya@Example.test" });
+    expect(again.status).toBe(409);
+    expect(again.body.error).toMatchObject({ code: "DUPLICATE_EMAIL", details: [{ path: "email" }] });
+
+    const other = await createLead(admin.agent, org.id, { name: "Other" });
+    expect((await patch(admin.agent, other.id, { email: "kavya@example.test" })).body.error.code).toBe("DUPLICATE_EMAIL");
+
+    // Converted: that person is a customer now, so a new lead for them is allowed...
+    expect((await convert(admin.agent, first.id)).status).toBe(201);
+    const second = await createLead(admin.agent, org.id, { name: "Kavya again", email: "kavya@example.test" });
+    // ...but converting it would create a second customer with the same email.
+    const converted = await convert(admin.agent, second.id);
+    expect(converted.status).toBe(409);
+    expect(converted.body.error.code).toBe("DUPLICATE_EMAIL");
+    expect(await prisma.customer.count({ where: { email: "kavya@example.test" } })).toBe(1);
   });
 });

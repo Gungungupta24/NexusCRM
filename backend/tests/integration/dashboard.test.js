@@ -68,12 +68,12 @@ describe("dashboard", () => {
     let leadId, customerId;
     const post = (path, body) => send(admin.agent, "post", `${base()}${path}`, body);
     const changes = [
-      ["create lead", async () => { const res = await post("/leads", { name: "L" }); leadId = res.body.data.lead.id; return res; }, { total: 1, active: 1, unassigned: 1 }, 0],
+      ["create lead", async () => { const res = await post("/leads", { name: "L", phone: "+91 90000 00001" }); leadId = res.body.data.lead.id; return res; }, { total: 1, active: 1, unassigned: 1 }, 0],
       ["assign", () => post(`/leads/${leadId}/assign`, { memberId: member.id }), { total: 1, unassigned: 0 }, 0],
       ["status", () => send(admin.agent, "patch", `${base()}/leads/${leadId}`, { status: "QUALIFIED" }), { byStatus: { QUALIFIED: 1 } }, 0],
       ["convert", async () => { const res = await post(`/leads/${leadId}/convert`); customerId = res.body.data.customer.id; return res; }, { active: 0, converted: 1 }, 1],
       ["archive lead", () => send(admin.agent, "delete", `${base()}/leads/${leadId}`), { total: 0 }, 1],
-      ["create customer", () => post("/customers", { name: "C" }), { total: 0 }, 2],
+      ["create customer", () => post("/customers", { name: "C", phone: "+91 90000 00001" }), { total: 0 }, 2],
       ["archive customer", () => send(admin.agent, "delete", `${base()}/customers/${customerId}`), { total: 0 }, 1],
     ];
     for (const [name, change, leads, customers] of changes) {
@@ -85,7 +85,7 @@ describe("dashboard", () => {
 
   it("keeps other organizations' caches when one organization changes", async () => {
     await dashboard(outsider.agent, otherOrg.id);
-    await send(admin.agent, "post", `${base()}/leads`, { name: "L" });
+    await send(admin.agent, "post", `${base()}/leads`, { name: "L", phone: "+91 90000 00001" });
     expect((await dashboard(outsider.agent, otherOrg.id)).cache).toBe("HIT");
   });
 });
@@ -138,7 +138,7 @@ describe("cache helper", () => {
     await addCustomers(org.id, adminMemberId, 1);
     await withoutRedis(redis, async () => {
       expect(await dashboard(admin.agent)).toMatchObject({ cache: "BYPASS", customers: { total: 1 } });
-      expect((await send(admin.agent, "post", `${base()}/customers`, { name: "C" })).status).toBe(201);
+      expect((await send(admin.agent, "post", `${base()}/customers`, { name: "C", phone: "+91 90000 00001" })).status).toBe(201);
       expect(await prisma.customer.count()).toBe(2);
     });
   });

@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { CustomerStatus } from "../../generated/prisma/client.ts";
-import { hasChanges, NO_CHANGES_MESSAGE, optionalEmail, optionalText, paginationQuery, searchQuery } from "../../utils/schemas.js";
+import { hasChanges, NO_CHANGES_MESSAGE, optionalEmail, optionalPhone, optionalText, paginationQuery, requireEmailOrPhone, searchQuery } from "../../utils/schemas.js";
 
 const name = z.string().trim().min(1, "Name is required").max(150);
 
 const contactFields = {
   email: optionalEmail,
-  phone: optionalText(30),
+  phone: optionalPhone,
   companyName: optionalText(150),
   address: optionalText(500),
   notes: optionalText(5000),
@@ -25,7 +25,8 @@ export const listCustomersQuerySchema = z.object({
 
 export const createCustomerSchema = z
   .object({ name, ...contactFields, status: z.enum(CustomerStatus).default("ACTIVE") })
-  .strict();
+  .strict()
+  .superRefine(requireEmailOrPhone);
 
 // No defaults here: a default would silently overwrite a field the client did not send.
 export const updateCustomerSchema = z

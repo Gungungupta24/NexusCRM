@@ -61,10 +61,10 @@ export function LeadFormDialog({ organizationId, lead, autoAssign = false, onClo
           {(a11y) => <Input data-autofocus autoComplete="off" {...a11y} {...register('name')} />}
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Email (optional)" error={errors.email?.message}>
+          <Field label="Email" hint="Email or phone required" error={errors.email?.message}>
             {(a11y) => <Input type="email" autoComplete="off" {...a11y} {...register('email')} />}
           </Field>
-          <Field label="Phone (optional)" error={errors.phone?.message}>
+          <Field label="Phone" hint="Email or phone required" error={errors.phone?.message}>
             {(a11y) => <Input type="tel" autoComplete="off" {...a11y} {...register('phone')} />}
           </Field>
           <Field label="Company (optional)" error={errors.companyName?.message}>
