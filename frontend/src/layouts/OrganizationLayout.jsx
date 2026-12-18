@@ -2,7 +2,7 @@
 // organization name, plan badge and profile menu. It loads the organization (which also
 // proves membership: the API answers 404 for non-members) and passes it to the pages.
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, Contact, KanbanSquare, LayoutDashboard, ListTodo, Menu, Target, Users, X } from 'lucide-react'
+import { ArrowLeftRight, Contact, CreditCard, KanbanSquare, LayoutDashboard, ListTodo, Menu, Target, Users, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useParams } from 'react-router'
 import { ProfileMenu } from '../components/ProfileMenu.jsx'
@@ -22,6 +22,7 @@ const NAV_ITEMS = [
   { path: 'deals', label: 'Pipeline', icon: KanbanSquare, roles: ['ADMIN', 'EMPLOYEE'] },
   { path: 'tasks', label: 'Tasks', icon: ListTodo, roles: ['ADMIN', 'EMPLOYEE'] },
   { path: 'employees', label: 'Employees', icon: Users, roles: ['ADMIN'] },
+  { path: 'billing', label: 'Billing', icon: CreditCard, roles: ['ADMIN'] },
 ]
 
 export function PlanBadge({ subscription }) {

@@ -107,6 +107,11 @@ export const registerRateLimit = rateLimit("register", (req) => [
   { id: `ip:${clientIp(req.ip)}`, limit: 20, windowSeconds: 60 * MINUTE },
 ]);
 
+// Each order is a call to Razorpay. Runs after requireTenant.
+export const paymentOrderRateLimit = rateLimit("payment-order", (req) => [
+  { id: `org:${req.tenant.organizationId}`, limit: 20, windowSeconds: 15 * MINUTE },
+]);
+
 export const invitationRateLimit = rateLimit("invitation", (req) => [
   { id: `ip:${clientIp(req.ip)}`, limit: 60, windowSeconds: 15 * MINUTE },
 ]);

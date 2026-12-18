@@ -27,6 +27,10 @@ export default defineConfig({
       BCRYPT_ROUNDS: "4",
       RATE_LIMIT_ENABLED: "false", // every test request comes from one IP; rateLimit.test.js enables it
       SMTP_HOST: "", // never send real emails from tests, even if .env configures SMTP
+      // Never the real keys from .env. tests/helpers/fakeRazorpay.js answers instead of Razorpay.
+      RAZORPAY_KEY_ID: "rzp_test_unit",
+      RAZORPAY_KEY_SECRET: "fake-key-secret",
+      RAZORPAY_WEBHOOK_SECRET: "fake-webhook-secret",
       ...testEnvFile,
       NODE_ENV: "test",
     },

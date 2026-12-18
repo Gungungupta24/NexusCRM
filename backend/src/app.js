@@ -8,6 +8,7 @@ import { env } from "./config/env.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { notFound } from "./middleware/notFound.js";
 import { originCheck } from "./middleware/originCheck.js";
+import { razorpayWebhookRouter } from "./modules/billing/webhook.routes.js";
 import { apiRouter } from "./routes/index.js";
 
 export function createApp() {
@@ -30,8 +31,11 @@ export function createApp() {
     }),
   );
 
-  // NOTE (Day 8): the Razorpay webhook route must be mounted BEFORE this parser,
-  // because signature verification needs the raw, unparsed request body.
+  // BEFORE the JSON parser: the webhook signature covers the raw bytes of the body, and
+  // parsing would lose them. It also needs no cookie and no origin check, because the
+  // signature proves who is calling.
+  app.use("/api/v1/webhooks/razorpay", razorpayWebhookRouter);
+
   app.use(express.json({ limit: "100kb" }));
 
   // Reads the HttpOnly session cookie into req.cookies.

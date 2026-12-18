@@ -12,10 +12,12 @@
 //     deals, deals/:dealId              sales pipeline (employees: assigned to them)
 //     tasks                             follow-up tasks (employees: assigned to them)
 //     employees               employee management                      [ADMIN]
+//     billing                 plan, upgrade and payment history        [ADMIN]
 import { createBrowserRouter } from 'react-router'
 import { PublicOnly, RequireAuth, RequireRole } from './components/guards.jsx'
 import { OrganizationLayout } from './layouts/OrganizationLayout.jsx'
 import { AccountShell, AuthShell } from './layouts/Shells.jsx'
+import { BillingPage } from './pages/BillingPage.jsx'
 import { CreateOrganizationPage } from './pages/CreateOrganizationPage.jsx'
 import { CustomerDetailPage } from './pages/CustomerDetailPage.jsx'
 import { CustomersPage } from './pages/CustomersPage.jsx'
@@ -76,7 +78,10 @@ export const router = createBrowserRouter([
               { path: 'tasks', element: <TasksPage /> },
               {
                 element: <RequireRole roles={['ADMIN']} />,
-                children: [{ path: 'employees', element: <EmployeesPage /> }],
+                children: [
+                  { path: 'employees', element: <EmployeesPage /> },
+                  { path: 'billing', element: <BillingPage /> },
+                ],
               },
               { path: '*', element: <NotFoundPage /> },
             ],

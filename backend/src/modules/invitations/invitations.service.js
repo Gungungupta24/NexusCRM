@@ -15,6 +15,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../utils/AppError.js";
+import { assertWithinPlanLimit } from "../../utils/planLimits.js";
 import { lockOrganizationMembers, TRANSACTION_OPTIONS } from "../../utils/transaction.js";
 import { INVITE_TOKEN_PATTERN } from "./invitations.schemas.js";
 
@@ -84,6 +85,10 @@ export async function createInvitation({ organizationId, actorMemberId, actorUse
         "This person is a deactivated member. Reactivate them from the employee list instead",
       );
     }
+
+    // Tells the admin now. The check that counts is the one in acceptInvitation: several
+    // invitations can be open at the same time.
+    await assertWithinPlanLimit(tx, organizationId, "members");
 
     const { count: revokedCount } = await tx.invitation.updateMany({
       where: { organizationId, email, ...pendingWhere() },
@@ -246,6 +251,8 @@ export async function acceptInvitation({ token, userId }) {
         "Your membership in this organization was deactivated. Ask an admin to reactivate it",
       );
     }
+
+    await assertWithinPlanLimit(tx, organizationId, "members");
 
     const member = await tx.organizationMember.create({
       data: { organizationId, userId, role: invitation.role },

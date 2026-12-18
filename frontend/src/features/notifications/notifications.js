@@ -31,5 +31,6 @@ export function useMarkRead(organizationId) {
 export function notificationPath(organizationId, { relatedEntityType, relatedEntityId }) {
   if (relatedEntityType === 'LEAD') return `/app/${organizationId}/leads/${relatedEntityId}`
   if (relatedEntityType === 'TASK') return `/app/${organizationId}/tasks?task=${relatedEntityId}`
+  if (relatedEntityType === 'PAYMENT' || relatedEntityType === 'SUBSCRIPTION') return `/app/${organizationId}/billing`
   return null
 }

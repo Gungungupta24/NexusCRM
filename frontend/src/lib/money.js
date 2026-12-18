@@ -15,4 +15,5 @@ export const sumMoney = (amounts) => fromPaise(amounts.reduce((sum, amount) => s
 export const subtractMoney = (amount, less) => fromPaise(toPaise(amount) - toPaise(less))
 
 const moneyFormat = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', trailingZeroDisplay: 'stripIfInteger' })
+export const formatPaise = (paise) => moneyFormat.format(fromPaise(BigInt(paise)))
 export const formatMoney = (amount) => moneyFormat.format(amount) // format() accepts text without losing digits

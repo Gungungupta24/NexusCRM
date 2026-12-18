@@ -52,9 +52,20 @@ const envSchema = z.object({
   SMTP_USER: optional(z.string()),
   SMTP_PASSWORD: optional(z.string()),
   EMAIL_FROM: optional(z.string()), // e.g. NexusCRM <no-reply@example.com>
+
+  // Payments are optional too: without keys the app works, but nobody can upgrade.
+  // Only test keys are accepted, so this version can never charge real money.
+  RAZORPAY_KEY_ID: optional(z.string().startsWith("rzp_test_", "must be a TEST key (rzp_test_...)")),
+  RAZORPAY_KEY_SECRET: optional(z.string()),
+  // Chosen by us when the webhook is created in the Razorpay dashboard. Not the key secret.
+  RAZORPAY_WEBHOOK_SECRET: optional(z.string().min(16, "must be at least 16 characters")),
 })
   .refine((value) => !value.SMTP_HOST || value.EMAIL_FROM, { path: ["EMAIL_FROM"], message: "is required when SMTP_HOST is set" })
-  .refine((value) => !value.SMTP_USER === !value.SMTP_PASSWORD, { path: ["SMTP_PASSWORD"], message: "SMTP_USER and SMTP_PASSWORD belong together" });
+  .refine((value) => !value.SMTP_USER === !value.SMTP_PASSWORD, { path: ["SMTP_PASSWORD"], message: "SMTP_USER and SMTP_PASSWORD belong together" })
+  .refine((value) => !value.RAZORPAY_KEY_ID === !value.RAZORPAY_KEY_SECRET, {
+    path: ["RAZORPAY_KEY_SECRET"],
+    message: "RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET belong together",
+  });
 
 const parsed = envSchema.safeParse(process.env);
 

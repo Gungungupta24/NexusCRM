@@ -9,7 +9,7 @@ A multi-tenant SaaS CRM and sales automation platform: organizations manage empl
 - **Database:** PostgreSQL (Neon) with Prisma 7
 - **Cache and queues:** Redis (ioredis, BullMQ)
 - **Email:** Nodemailer over SMTP (optional)
-- **Payments:** Razorpay, test mode (Day 8)
+- **Payments:** Razorpay (Orders API, Checkout, webhook), test mode only
 - **Testing:** Vitest and Supertest
 
 ## Local setup
@@ -35,6 +35,18 @@ npm run dev                 # http://localhost:5173
 Health check: `GET http://localhost:3000/api/v1/health`
 
 Reminder emails are optional: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `EMAIL_FROM` in `backend/.env` and restart the worker. Check the settings with `npm run email:test -- you@example.com`. Without them, reminders appear only in the app.
+
+## Plans and payments
+| | Free | Pro |
+|---|---|---|
+| Price | ₹0 | ₹499 for 30 days, one-time |
+| Active members | 3 | 20 |
+| Active customers / leads | 50 / 100 | unlimited |
+| Automatic lead assignment, task reminders | no | yes |
+
+Prices and limits live in `backend/src/config/plans.js`. Payments are optional: put Razorpay **test** keys into `backend/.env` (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`) and restart the API. Live keys are refused.
+
+For the webhook, create one in the Razorpay dashboard for `https://<public address>/api/v1/webhooks/razorpay` with the events `payment.captured` and `payment.failed`, and put its secret into `RAZORPAY_WEBHOOK_SECRET`. It needs a public address; on localhost the app works without it.
 
 ## Demo data (development only)
 The seed creates two fictional organizations. All users share the password `Password@123`.

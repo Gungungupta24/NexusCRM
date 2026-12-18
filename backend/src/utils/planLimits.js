@@ -1,5 +1,5 @@
 // Enforces "how many records may this organization have?" for the current plan.
-import { limitsFor } from "../config/plans.js";
+import { effectivePlan, PLANS } from "../config/plans.js";
 import { AppError } from "./AppError.js";
 import { lockOrganizationResource } from "./transaction.js";
 
@@ -7,6 +7,11 @@ import { lockOrganizationResource } from "./transaction.js";
 export const ACTIVE_LEAD_STATUSES = ["NEW", "CONTACTED", "QUALIFIED"];
 
 const RESOURCES = {
+  // Same name as lockOrganizationMembers(), so both take the same lock.
+  members: {
+    label: "active members",
+    count: (tx, organizationId) => tx.organizationMember.count({ where: { organizationId, isActive: true } }),
+  },
   activeCustomers: {
     label: "active customers",
     // Customers with status INACTIVE still count: only archiving frees a slot.
@@ -18,6 +23,12 @@ const RESOURCES = {
       tx.lead.count({ where: { organizationId, archivedAt: null, status: { in: ACTIVE_LEAD_STATUSES } } }),
   },
 };
+
+// How much of every limited resource an organization uses right now.
+export async function countUsage(db, organizationId) {
+  const entries = Object.entries(RESOURCES).map(async ([resource, { count }]) => [resource, await count(db, organizationId)]);
+  return Object.fromEntries(await Promise.all(entries));
+}
 
 /**
  * Throws 403 PLAN_LIMIT_REACHED if one more `resource` would exceed the plan.
@@ -32,7 +43,8 @@ export async function assertWithinPlanLimit(tx, organizationId, resource) {
     where: { organizationId },
     select: { plan: true, expiresAt: true },
   });
-  const limit = limitsFor(subscription)[resource];
+  const plan = PLANS[effectivePlan(subscription)];
+  const limit = plan.limits[resource];
   if (limit === null) return; // unlimited: no need to lock or count
 
   await lockOrganizationResource(tx, organizationId, resource);
@@ -43,7 +55,7 @@ export async function assertWithinPlanLimit(tx, organizationId, resource) {
     throw new AppError(
       403,
       "PLAN_LIMIT_REACHED",
-      `The Free plan allows up to ${limit} ${label}. Existing records stay available, but no more can be added`,
+      `The ${plan.name} plan allows up to ${limit} ${label}. Everything you have stays available, but no more can be added`,
       { resource, limit, current },
     );
   }

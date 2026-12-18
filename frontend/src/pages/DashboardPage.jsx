@@ -45,6 +45,11 @@ function AutoAssignCard({ organization, pro }) {
             : 'Available on the Pro plan: new leads go to the employee with the fewest active leads.'}
         </p>
       </div>
+      {!pro && (
+        <Link to={`/app/${organization.id}/billing`} className="text-sm font-medium text-indigo-600 hover:text-indigo-700">
+          See plans
+        </Link>
+      )}
       {pro && (
         <Button variant={enabled ? 'secondary' : 'primary'} loading={update.isPending} onClick={toggle}>
           {enabled ? 'Turn off' : 'Turn on'}

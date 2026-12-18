@@ -3,6 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { Check, Copy, UserPlus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
+import { Link } from 'react-router'
 import { Alert, Avatar, Badge, Button, Card, Field, Input, Select, Spinner } from '../components/ui.jsx'
 import { useCurrentOrganization } from '../features/organizations/organizations.js'
 import {
@@ -16,6 +17,22 @@ import {
 } from '../features/team/team.js'
 import { applyServerErrors } from '../lib/forms.js'
 import { formatDate, formatDateTime, roleLabel } from '../lib/format.js'
+
+function MemberError({ error, organizationId, className }) {
+  return (
+    <Alert className={className}>
+      {error.message.replace(/\.?$/, '.')}
+      {error.code === 'PLAN_LIMIT_REACHED' && (
+        <>
+          {' '}
+          <Link to={`/app/${organizationId}/billing`} className="font-medium underline">
+            See plans
+          </Link>
+        </>
+      )}
+    </Alert>
+  )
+}
 
 // ── Invite form + the one-time link ───────────────────────────────────────────
 
@@ -80,7 +97,7 @@ function InviteCard({ organizationId }) {
   }
 
   const error = createInvitation.error
-  const formError = error && !['VALIDATION_ERROR', 'ALREADY_MEMBER', 'MEMBER_DEACTIVATED'].includes(error.code) ? error.message : null
+  const formError = error && !['VALIDATION_ERROR', 'ALREADY_MEMBER', 'MEMBER_DEACTIVATED'].includes(error.code)
 
   return (
     <Card className="p-5">
@@ -109,7 +126,7 @@ function InviteCard({ organizationId }) {
         </Button>
       </form>
 
-      {formError && <Alert className="mt-4">{formError}</Alert>}
+      {formError && <MemberError error={error} organizationId={organizationId} className="mt-4" />}
 
       {created && (
         <Alert tone="success" title={`Invite link for ${created.email}`} className="mt-4">
@@ -264,7 +281,7 @@ function MembersCard({ organizationId, currentMemberId }) {
 
       {setMemberActive.isError && (
         <div className="px-5 pt-3">
-          <Alert>{setMemberActive.error.message}</Alert>
+          <MemberError error={setMemberActive.error} organizationId={organizationId} />
         </div>
       )}
 

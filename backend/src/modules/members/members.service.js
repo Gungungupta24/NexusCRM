@@ -2,6 +2,7 @@
 // Every query filters by the organizationId that requireTenant verified.
 import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../utils/AppError.js";
+import { assertWithinPlanLimit } from "../../utils/planLimits.js";
 import { lockOrganizationMembers, TRANSACTION_OPTIONS } from "../../utils/transaction.js";
 
 export const memberSelect = {
@@ -49,7 +50,8 @@ export async function assertAssignable(tx, organizationId, memberId) {
  *
  * Rules:
  *  - an admin cannot deactivate themselves (prevents accidental lock-out);
- *  - the last active ADMIN cannot be deactivated (somebody must be able to manage the org).
+ *  - the last active ADMIN cannot be deactivated (somebody must be able to manage the org);
+ *  - reactivating somebody needs a free place in the plan.
  */
 export async function setMemberActive({ organizationId, actorMemberId, actorUserId, memberId, isActive }) {
   if (memberId === actorMemberId && !isActive) {
@@ -69,6 +71,8 @@ export async function setMemberActive({ organizationId, actorMemberId, actorUser
 
     // Idempotent: nothing to change, nothing to audit.
     if (member.isActive === isActive) return member;
+
+    if (isActive) await assertWithinPlanLimit(tx, organizationId, "members");
 
     if (!isActive && member.role === "ADMIN") {
       const otherActiveAdmins = await tx.organizationMember.count({
