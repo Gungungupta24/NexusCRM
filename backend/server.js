@@ -6,6 +6,8 @@ import { prisma } from "./src/config/prisma.js";
 import { redis } from "./src/config/redis.js";
 import { closeLeadAllocationQueue } from "./src/queues/leadAllocation.queue.js";
 import { closeRemindersQueue } from "./src/queues/reminders.queue.js";
+import { closeSubscriptionsQueue } from "./src/queues/subscriptions.queue.js";
+import { startBackgroundWork } from "./src/workers/backgroundWork.js";
 
 async function start() {
   // PostgreSQL is required: refuse to start without it.
@@ -24,6 +26,18 @@ async function start() {
     console.log(`[server] NexusCRM API listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
   });
 
+  // RUN_WORKER_IN_API: the background workers run in this process too (free hosting plans).
+  // Their start failing must not take the API down: it is retried on the next restart.
+  let stopWorkers = async () => {};
+  if (env.RUN_WORKER_IN_API) {
+    console.log("[server] RUN_WORKER_IN_API is on: starting the background workers in this process");
+    startBackgroundWork()
+      .then((stop) => {
+        stopWorkers = stop;
+      })
+      .catch((error) => console.error(`[worker] failed to start: ${error.message}`));
+  }
+
   let shuttingDown = false;
   async function shutdown(signal) {
     if (shuttingDown) return;
@@ -32,13 +46,20 @@ async function start() {
 
     // Stop accepting new requests, let in-flight ones finish, then close connections.
     server.close(async () => {
-      await Promise.allSettled([prisma.$disconnect(), redis.quit(), closeLeadAllocationQueue(), closeRemindersQueue()]);
+      await stopWorkers().catch(() => {}); // let running jobs finish first
+      await Promise.allSettled([
+        prisma.$disconnect(),
+        redis.quit(),
+        closeLeadAllocationQueue(),
+        closeRemindersQueue(),
+        closeSubscriptionsQueue(),
+      ]);
       console.log("[server] shutdown complete");
       process.exit(0);
     });
 
     // Safety net: force exit if something hangs.
-    setTimeout(() => process.exit(1), 10_000).unref();
+    setTimeout(() => process.exit(1), 25_000).unref();
   }
 
   process.on("SIGINT", () => shutdown("SIGINT"));

@@ -21,6 +21,10 @@ const envSchema = z.object({
   REDIS_KEY_PREFIX: z.string().max(50).default(""),
 
   RATE_LIMIT_ENABLED: z.stringbool().default(true),
+  // Run the BullMQ workers inside the API process (server.js) instead of a separate worker.js,
+  // for hosting plans without a free background worker. Running both is safe (each job is taken
+  // once), only wasteful.
+  RUN_WORKER_IN_API: z.stringbool().default(false),
   // How many reverse proxies (hosting platform, CDN) sit in front of the API. With 0, the
   // X-Forwarded-For header is ignored, so clients can't fake their IP to dodge rate limits.
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),

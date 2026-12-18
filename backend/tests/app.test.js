@@ -53,6 +53,18 @@ describe("GET /api/v1/health", () => {
     expect(res.status).toBe(503);
     expect(res.body.data.checks.database.status).toBe("down");
   });
+
+  it("/live answers without touching PostgreSQL or Redis (keeps a free database asleep)", async () => {
+    vi.mocked(prisma.$queryRaw).mockRejectedValue(new Error("connection refused"));
+    vi.mocked(redis.ping).mockRejectedValue(new Error("ECONNREFUSED"));
+
+    const res = await request(app).get("/api/v1/health/live");
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true, data: { status: "ok" } });
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(redis.ping).not.toHaveBeenCalled();
+  });
 });
 
 describe("error handling", () => {

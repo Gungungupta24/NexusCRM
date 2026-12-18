@@ -1,15 +1,34 @@
-# Render Blueprint: the API and the background worker, built from backend/.
-# Create it in the Render dashboard: New > Blueprint > this repository.
+# Render Blueprint: ONE free web service, built from backend/, that runs the API and the
+# background workers together (RUN_WORKER_IN_API=true), because Render has no free background
+# worker. Create it in the Render dashboard: New > Blueprint > this repository.
 # Values marked "sync: false" are secrets: Render asks for them when the Blueprint is created;
-# they are never stored in this file. Check current plans and prices on render.com before creating.
+# they are never stored in this file.
+#
+# Free plan trade-off: the service sleeps after about 15 minutes without requests, and the
+# workers sleep with it. Nothing is lost: delayed reminders and pending lead assignments wait in
+# Redis/PostgreSQL and are handled when the next request wakes the service (see
+# docs/DEPLOYMENT.md). With a paid plan, run worker.js as a separate "worker" service instead.
 
-envVarGroups:
-  - name: nexuscrm-shared
+services:
+  - type: web
+    name: nexuscrm-api
+    runtime: node
+    region: ohio # same AWS region as the Neon database (us-east-2)
+    plan: free
+    rootDir: backend
+    # --include=dev: NODE_ENV=production would skip devDependencies, and the prisma CLI is one.
+    # Migrations run here, once per deploy.
+    buildCommand: npm ci --include=dev && npx prisma generate && npx prisma migrate deploy
+    startCommand: npm start
+    # Liveness only (no database query), so frequent checks don't keep Neon awake.
+    healthCheckPath: /api/v1/health/live
     envVars:
       - key: NODE_VERSION
         value: "24"
       - key: NODE_ENV
         value: production
+      - key: RUN_WORKER_IN_API
+        value: "true"
       - key: BCRYPT_ROUNDS
         value: "12"
       - key: SESSION_TTL_HOURS
@@ -19,33 +38,18 @@ envVarGroups:
       # Browser -> Vercel (rewrite) -> Render's proxy -> app. Verified after the first deploy.
       - key: TRUST_PROXY_HOPS
         value: "2"
-      # Every Redis key (cache, rate limits, queues) starts with this. It keeps production apart
-      # from development if both use the same Redis database.
+      # Every Redis key (cache, rate limits, queues) starts with this: production shares the
+      # development Redis database and stays apart from it.
       - key: REDIS_KEY_PREFIX
         value: "prod:"
-      # Random value made by Render; only the API signs session tokens with it.
+      # Random value made by Render; signs session tokens.
       - key: JWT_SECRET
         generateValue: true
-
-services:
-  - type: web
-    name: nexuscrm-api
-    runtime: node
-    region: ohio # same AWS region as the Neon database (us-east-2)
-    plan: free # free web services sleep when idle (slow first request); "starter" doesn't
-    rootDir: backend
-    # Migrations run here, once per deploy, and only in this service (never in the worker).
-    # --include=dev: NODE_ENV=production would skip devDependencies, and the prisma CLI is one.
-    buildCommand: npm ci --include=dev && npx prisma generate && npx prisma migrate deploy
-    startCommand: npm start
-    healthCheckPath: /api/v1/health
-    envVars:
-      - fromGroup: nexuscrm-shared
       - key: DATABASE_URL # Neon production, pooled (-pooler) host
         sync: false
       - key: DIRECT_URL # Neon production, direct host (migrations)
         sync: false
-      - key: REDIS_URL # see docs/DEPLOYMENT.md, step 2
+      - key: REDIS_URL # the existing Redis Cloud database (see docs/DEPLOYMENT.md, step 2)
         sync: false
       - key: CORS_ORIGINS # https://<your-app>.vercel.app
         sync: false
@@ -57,28 +61,8 @@ services:
         sync: false
       - key: RAZORPAY_WEBHOOK_SECRET # chosen when creating the webhook in Razorpay
         sync: false
-
-  - type: worker
-    name: nexuscrm-worker
-    runtime: node
-    region: ohio
-    plan: starter # background workers have no free plan
-    rootDir: backend
-    buildCommand: npm ci --include=dev && npx prisma generate
-    startCommand: npm run worker
-    envVars:
-      - fromGroup: nexuscrm-shared
-      - key: DATABASE_URL
-        sync: false
-      - key: DIRECT_URL
-        sync: false
-      - key: REDIS_URL
-        sync: false
-      - key: CORS_ORIGINS
-        sync: false
-      - key: APP_URL # links in reminder emails
-        sync: false
-      - key: SMTP_HOST # optional: leave empty for in-app reminders only
+      # Optional email (reminders, invitations): leave all empty for in-app notifications only.
+      - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
         sync: false
