@@ -1,7 +1,7 @@
 // Mounts every module's router under /api/v1.
 import { Router } from "express";
 import { apiRateLimit } from "../middleware/rateLimit.js";
-import { requireAuth } from "../middleware/requireAuth.js";
+import { requireSessionToken } from "../middleware/requireAuth.js";
 import { requireTenant } from "../middleware/requireTenant.js";
 import { authRouter } from "../modules/auth/auth.routes.js";
 import { paymentsRouter, subscriptionRouter } from "../modules/billing/billing.routes.js";
@@ -30,11 +30,11 @@ apiRouter.use(apiRateLimit);
 apiRouter.use("/organizations", organizationsRouter);
 
 // ── Tenant-scoped API ──────────────────────────────────────────────────────────
-// EVERYTHING under /organizations/:organizationId passes through requireAuth and
-// requireTenant first, so no tenant route can be added without membership checks.
+// EVERYTHING under /organizations/:organizationId passes through requireSessionToken and
+// requireTenant first (requireTenant also checks the session's tokenVersion), so no tenant route can be added without membership checks.
 // Exported for tests/integration/security.test.js, which checks every route mounted here.
 export const tenantRouter = Router({ mergeParams: true });
-apiRouter.use("/organizations/:organizationId", requireAuth, requireTenant, tenantRouter);
+apiRouter.use("/organizations/:organizationId", requireSessionToken, requireTenant, tenantRouter);
 
 tenantRouter.use("/analytics", analyticsRouter);
 tenantRouter.use("/members", membersRouter);

@@ -1,6 +1,6 @@
 // Small shared UI building blocks (Tailwind only, no component library).
-import { AlertCircle, CheckCircle2, Info, Loader2 } from 'lucide-react'
-import { useId } from 'react'
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Info, Loader2 } from 'lucide-react'
+import { useId, useState } from 'react'
 import { initials } from '../lib/format.js'
 
 const cx = (...classes) => classes.filter(Boolean).join(' ')
@@ -66,6 +66,49 @@ const controlClass =
 // React 19 passes `ref` as a normal prop, so react-hook-form's register() works directly.
 export function Input({ className, ...props }) {
   return <input className={cx(controlClass, 'h-10', className)} {...props} />
+}
+
+// Password field with a show/hide button and a Caps Lock warning (a common cause of
+// "wrong password"). Works with register() like Input.
+export function PasswordInput({ className, onKeyDown, onKeyUp, onBlur, ...props }) {
+  const [visible, setVisible] = useState(false)
+  const [capsLock, setCapsLock] = useState(false)
+  const checkCapsLock = (event) => setCapsLock(event.getModifierState?.('CapsLock') ?? false)
+  return (
+    <>
+      <div className="relative">
+        <input
+          {...props}
+          type={visible ? 'text' : 'password'}
+          className={cx(controlClass, 'h-10 pr-10', className)}
+          onKeyDown={(event) => {
+            checkCapsLock(event)
+            onKeyDown?.(event)
+          }}
+          onKeyUp={(event) => {
+            checkCapsLock(event)
+            onKeyUp?.(event)
+          }}
+          onBlur={(event) => {
+            setCapsLock(false)
+            onBlur?.(event)
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => setVisible((value) => !value)}
+          aria-label={visible ? 'Hide password' : 'Show password'}
+          aria-pressed={visible}
+          className="absolute inset-y-0 right-0 grid w-10 place-items-center rounded-r-lg text-slate-500 hover:text-slate-700 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-600"
+        >
+          {visible ? <EyeOff aria-hidden="true" className="size-4" /> : <Eye aria-hidden="true" className="size-4" />}
+        </button>
+      </div>
+      <p role="status" className="text-xs text-amber-700 not-empty:mt-1.5">
+        {capsLock ? 'Caps Lock is on' : ''}
+      </p>
+    </>
+  )
 }
 
 export function Textarea({ className, ...props }) {

@@ -4,7 +4,8 @@
 // - Secure (production): only sent over HTTPS.
 // - SameSite=Lax: the browser does not send it on cross-site POST/PATCH/DELETE requests,
 //   which blocks most CSRF. The Origin check (middleware/originCheck.js) adds a second layer.
-// - The JWT contains ONLY the user id. Roles are NOT in the token: they are loaded from the
+// - The JWT contains the user id and the user's tokenVersion (no personal data). Raising
+//   User.tokenVersion (password reset) ends every older session. Roles are NOT in the token: they are loaded from the
 //   database on every tenant request, so role changes and deactivation apply immediately.
 import jwt from "jsonwebtoken";
 import { env } from "../config/env.js";
@@ -16,8 +17,8 @@ const JWT_ISSUER = "nexuscrm-api";
 const JWT_AUDIENCE = "nexuscrm-web";
 const ttlSeconds = env.SESSION_TTL_HOURS * 60 * 60;
 
-export function signSessionToken(userId) {
-  return jwt.sign({}, env.JWT_SECRET, {
+export function signSessionToken(userId, tokenVersion = 0) {
+  return jwt.sign({ ver: tokenVersion }, env.JWT_SECRET, {
     algorithm: JWT_ALGORITHM,
     subject: userId,
     issuer: JWT_ISSUER,
@@ -26,8 +27,10 @@ export function signSessionToken(userId) {
   });
 }
 
-// Returns the user id, or null if the token is missing, tampered with, or expired.
-export function verifySessionToken(token) {
+// Returns { userId, tokenVersion }, or null if the token is missing, tampered with, or expired.
+// Only the signature is checked here: whether tokenVersion is still current needs the database
+// (requireAuth, or requireTenant in the same query as the membership).
+export function readSessionToken(token) {
   if (!token) return null;
   try {
     const payload = jwt.verify(token, env.JWT_SECRET, {
@@ -35,7 +38,10 @@ export function verifySessionToken(token) {
       issuer: JWT_ISSUER,
       audience: JWT_AUDIENCE,
     });
-    return typeof payload.sub === "string" ? payload.sub : null;
+    if (typeof payload.sub !== "string") return null;
+    // Tokens issued before tokenVersion existed carry no `ver`: they belong to version 0.
+    const tokenVersion = payload.ver ?? 0;
+    return Number.isInteger(tokenVersion) ? { userId: payload.sub, tokenVersion } : null;
   } catch {
     return null;
   }
@@ -50,8 +56,13 @@ function cookieOptions() {
   };
 }
 
-export function setSessionCookie(res, userId) {
-  res.cookie(SESSION_COOKIE, signSessionToken(userId), {
+// The user id only, for rate-limit keys (no database check needed there).
+export function verifySessionToken(token) {
+  return readSessionToken(token)?.userId ?? null;
+}
+
+export function setSessionCookie(res, userId, tokenVersion = 0) {
+  res.cookie(SESSION_COOKIE, signSessionToken(userId, tokenVersion), {
     ...cookieOptions(),
     maxAge: ttlSeconds * 1000,
   });

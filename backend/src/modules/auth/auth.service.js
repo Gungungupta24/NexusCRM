@@ -35,7 +35,7 @@ export async function registerUser({ name, email, password }) {
 export async function loginUser({ email, password }) {
   const user = await prisma.user.findUnique({
     where: { email },
-    select: { ...publicUserSelect, passwordHash: true },
+    select: { ...publicUserSelect, passwordHash: true, tokenVersion: true },
   });
 
   // Same error and (roughly) same timing whether the email or the password was wrong.
@@ -46,7 +46,7 @@ export async function loginUser({ email, password }) {
   if (!(await verifyPassword(password, user.passwordHash))) throw invalidCredentials();
 
   const { passwordHash: _omit, ...publicUser } = user;
-  return publicUser;
+  return publicUser; // includes tokenVersion for the session cookie; the controller drops it
 }
 
 // Current user + the organizations they can enter (active memberships only).

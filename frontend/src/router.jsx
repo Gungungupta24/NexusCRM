@@ -2,6 +2,8 @@
 //
 //   /                         landing (public)
 //   /login, /register         public-only (logged-in users are redirected)
+//   /forgot-password          ask for a reset email (public-only)
+//   /reset-password#token=    choose a new password from the emailed link (public)
 //   /invite/:token            invitation preview/accept (public, session-aware)
 //   /app                      organization picker / redirect          [login]
 //   /app/new                  organization setup                       [login]
@@ -41,8 +43,11 @@ export const router = createBrowserRouter([
             children: [
               { path: '/login', element: <LoginPage /> },
               { path: '/register', element: <RegisterPage /> },
+              { path: '/forgot-password', lazy: page(() => import('./pages/ForgotPasswordPage.jsx'), 'ForgotPasswordPage') },
             ],
           },
+          // Not public-only: the emailed link must work even where someone is logged in.
+          { path: '/reset-password', lazy: page(() => import('./pages/ResetPasswordPage.jsx'), 'ResetPasswordPage') },
           { path: '/invite/:token', lazy: page(() => import('./pages/InvitePage.jsx'), 'InvitePage') },
         ],
       },

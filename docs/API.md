@@ -5,8 +5,9 @@ forwards it to the API); direct calls to the API host are refused.
 
 ## Conventions
 
-- **Auth:** an `HttpOnly` session cookie (`nexus_session`, a JWT holding only the user id), set
-  by `/auth/login` and `/auth/register`. State-changing requests must come from an allowed
+- **Auth:** an `HttpOnly` session cookie (`nexus_session`, a JWT holding the user id and the
+  user's token version), set by `/auth/login`, `/auth/register` and a password reset. A password
+  reset raises the token version, which ends every session issued before it (`401`). State-changing requests must come from an allowed
   `Origin` (CSRF protection).
 - **Tenant routes** live under `/organizations/:organizationId/...`. The caller must be an
   **active member** of that organization, otherwise `404` (the organization's existence isn't
@@ -23,7 +24,8 @@ forwards it to the API); direct calls to the API host are refused.
   payments are integer paise. Timestamps are ISO 8601 in UTC.
 - **Rate limits** (Redis, `429 RATE_LIMITED` with `Retry-After`): 300 requests per minute per
   user (per IP when logged out); login 50 per IP and 10 per IP + email per 15 minutes, plus 50 per
-  email per hour; registration 20 per IP per hour; invitation lookups 60 per IP per 15 minutes;
+  email per hour; registration 20 per IP per hour; reset emails 10 per IP per 15 minutes and 3 per
+  email per hour; reset confirmations 20 per IP per 15 minutes; invitation lookups 60 per IP per 15 minutes;
   payment orders 20 per organization per 15 minutes.
 
 ## Public and account routes
@@ -36,6 +38,8 @@ forwards it to the API); direct calls to the API host are refused.
 | POST | `/auth/login` | – | start a session |
 | POST | `/auth/logout` | – | end the session |
 | GET | `/auth/me` | session | user and their memberships |
+| POST | `/auth/password-reset/request` | – | `{ email }`: always `202`, whether or not the account exists; an existing account gets an email with a single-use link (`/reset-password#token=…`, 30 min; a newer request retires older links) |
+| POST | `/auth/password-reset/confirm` | – | `{ token, password }` (new-password rules as on registration): sets the password, ends all other sessions, starts a new one; `400 INVALID_RESET_TOKEN` if the link is unknown, used or expired |
 | GET | `/invitations/:token` | – | preview an invitation (organization, role, expiry) |
 | POST | `/invitations/:token/accept` | session | join the organization (single use, 48 h; the account's email must be the invited one, else `403 INVITATION_EMAIL_MISMATCH`) |
 | GET | `/organizations` | session | organizations the user belongs to |
@@ -134,8 +138,8 @@ A record outside this scope answers `404`, the same as one that doesn't exist.
 
 | Status | Code | When |
 |---|---|---|
-| 400 | `VALIDATION_ERROR` | invalid body, params or query |
-| 401 | `UNAUTHORIZED`, `INVALID_CREDENTIALS` | no or expired session, wrong login |
+| 400 | `VALIDATION_ERROR`, `INVALID_RESET_TOKEN` | invalid body, params or query; unusable password reset link |
+| 401 | `UNAUTHORIZED`, `INVALID_CREDENTIALS` | no, expired or ended (password reset) session, wrong login |
 | 403 | `FORBIDDEN`, `MEMBERSHIP_INACTIVE`, `PRO_REQUIRED`, `PLAN_LIMIT_REACHED`, `INVITATION_EMAIL_MISMATCH`, `INVALID_ORIGIN`, `DIRECT_ACCESS_FORBIDDEN` | role, deactivated member, Free plan, plan limit reached, wrong account for an invitation, foreign origin, call around the website |
 | 404 | `NOT_FOUND` | doesn't exist or outside your scope or organization |
 | 409 | `LEAD_ALREADY_CONVERTED`, `CUSTOMER_HAS_OPEN_DEALS`, `RECORD_ARCHIVED`, `DUPLICATE_EMAIL`, … | the record's state forbids the change, or the email is already used |

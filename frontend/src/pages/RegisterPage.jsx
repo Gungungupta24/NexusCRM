@@ -1,7 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { Link, useSearchParams } from 'react-router'
-import { Alert, Button, Field, Input } from '../components/ui.jsx'
+import { Alert, Button, Field, Input, PasswordInput } from '../components/ui.jsx'
+import { PasswordChecklist } from '../features/auth/PasswordChecklist.jsx'
 import { registerSchema } from '../features/auth/schemas.js'
 import { useRegister } from '../features/auth/session.js'
 import { applyServerErrors } from '../lib/forms.js'
@@ -14,11 +15,13 @@ export function RegisterPage() {
     register,
     handleSubmit,
     setError,
+    control,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(registerSchema),
     defaultValues: { name: '', email: params.get('email') ?? '', password: '' },
   })
+  const passwordValue = useWatch({ control, name: 'password' })
 
   const onSubmit = (values) =>
     registration.mutate(values, {
@@ -50,13 +53,12 @@ export function RegisterPage() {
         <Field label="Email" error={errors.email?.message}>
           {(a11y) => <Input type="email" autoComplete="email" {...a11y} {...register('email')} />}
         </Field>
-        <Field
-          label="Password"
-          error={errors.password?.message}
-          hint="At least 8 characters, with a letter and a number."
-        >
-          {(a11y) => <Input type="password" autoComplete="new-password" {...a11y} {...register('password')} />}
-        </Field>
+        <div>
+          <Field label="Password" error={errors.password?.message}>
+            {(a11y) => <PasswordInput autoComplete="new-password" {...a11y} {...register('password')} />}
+          </Field>
+          <PasswordChecklist value={passwordValue} />
+        </div>
         <Button type="submit" className="w-full" loading={registration.isPending}>
           Create account
         </Button>

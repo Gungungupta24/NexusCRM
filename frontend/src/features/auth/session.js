@@ -31,6 +31,22 @@ function useAuthMutation(path) {
 export const useLogin = () => useAuthMutation('/auth/login')
 export const useRegister = () => useAuthMutation('/auth/register')
 
+// Always answers the same (202), whether or not the account exists.
+export const useRequestPasswordReset = () =>
+  useMutation({ mutationFn: (values) => apiPost('/auth/password-reset/request', values) })
+
+// Sets a new session cookie: the browser may have held another user's data, so drop it all.
+export function useResetPassword() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (values) => apiPost('/auth/password-reset/confirm', values),
+    onSuccess: () => {
+      queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== sessionQueryKey[0] })
+      return queryClient.invalidateQueries({ queryKey: sessionQueryKey })
+    },
+  })
+}
+
 // `redirectTo`: where to go afterwards (e.g. back to an invite link as a different user).
 export function useLogout({ redirectTo = '/login' } = {}) {
   const queryClient = useQueryClient()

@@ -11,6 +11,7 @@
 import { z } from "zod";
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../utils/AppError.js";
+import { sessionEnded } from "./requireAuth.js";
 
 const organizationIdSchema = z.uuid();
 
@@ -27,10 +28,13 @@ export async function requireTenant(req, _res, next) {
       role: true,
       isActive: true,
       organization: { select: { id: true, name: true, slug: true } },
+      // Checked here instead of in a separate query (see requireAuth.js).
+      user: { select: { tokenVersion: true } },
     },
   });
 
   if (!membership) throw AppError.notFound("Organization not found");
+  if (membership.user.tokenVersion !== req.auth.tokenVersion) throw sessionEnded();
   if (!membership.isActive) {
     throw new AppError(403, "MEMBERSHIP_INACTIVE", "Your membership in this organization has been deactivated");
   }

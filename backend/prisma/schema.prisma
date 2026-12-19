@@ -125,12 +125,31 @@ model User {
   name         String   @db.VarChar(100)
   email        String   @unique @db.VarChar(254) // stored lower-cased by the auth service
   passwordHash String   @db.VarChar(255)
+  // Copied into every session token. A password reset increments it, which ends every
+  // session issued before (requireAuth / requireTenant compare the two).
+  tokenVersion Int      @default(0)
   createdAt    DateTime @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @db.Timestamptz(3)
 
   memberships          OrganizationMember[]
   organizationsCreated Organization[]       @relation("OrganizationCreator")
   auditLogs            AuditLog[]
+  passwordResetTokens  PasswordResetToken[]
+}
+
+// Single-use, short-lived "forgot password" link. Like invitations, only the SHA-256 hash of
+// the token is stored; the raw token exists only in the email. Not tenant data (belongs to a User).
+model PasswordResetToken {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique @db.VarChar(64)
+  expiresAt DateTime  @db.Timestamptz(3)
+  usedAt    DateTime? @db.Timestamptz(3) // set when used, or when a newer link replaces it
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
 }
 
 model Organization {

@@ -121,3 +121,15 @@ export const paymentOrderRateLimit = rateLimit("payment-order", (req) => [
 export const invitationRateLimit = rateLimit("invitation", (req) => [
   { id: `ip:${clientIp(requestIp(req))}`, limit: 60, windowSeconds: 15 * MINUTE },
 ]);
+
+// Per IP, and per email so nobody can flood one person's inbox with reset emails.
+// Runs after validate(), so the email is already normalised.
+export const passwordResetRequestRateLimit = rateLimit("password-reset", (req) => [
+  { id: `ip:${clientIp(requestIp(req))}`, limit: 10, windowSeconds: 15 * MINUTE },
+  { id: `email:${hash(req.validated.body.email)}`, limit: 3, windowSeconds: 60 * MINUTE },
+]);
+
+// Tokens are 256 random bits, so guessing is hopeless anyway; this only caps the bcrypt work.
+export const passwordResetConfirmRateLimit = rateLimit("password-reset-confirm", (req) => [
+  { id: `ip:${clientIp(requestIp(req))}`, limit: 20, windowSeconds: 15 * MINUTE },
+]);
